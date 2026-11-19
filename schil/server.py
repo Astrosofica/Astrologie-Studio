@@ -627,6 +627,19 @@ GRENS_LIJST = 500
 class Handler(BaseHTTPRequestHandler):
     server_version = "AstrologieStudio/%s" % VERSIE
 
+    def handle_one_request(self):
+        """Elk verzoek eindigt met de efemeriden weer dicht.
+
+        `kern_efemeride.afsluiten()` in een `finally` en niet in de afhandeling van één route: het
+        lek zit in `set_ephe_path()` per nieuwe thread, dus elke route die rekent moet het doen.
+        Zonder dit groeit het aantal open bestandshandles met één tot drie per verzoek en stopt het
+        programma er na een paar uur mee (zie `afsluiten()` in `kern/efemeride.py`).
+        """
+        try:
+            return super().handle_one_request()
+        finally:
+            kern_efemeride.afsluiten()
+
     def log_message(self, fmt, *args):
         # Geen access-log in de stille versie: daar is geen console om het in te tonen, en de
         # cursist hoort geen log te zien. Fouten gaan via `_storing` naar fouten.log.

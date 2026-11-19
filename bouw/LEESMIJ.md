@@ -59,6 +59,18 @@ scherm te lezen — daarom leest het bouwscript dat bestand.
 vraagt op de vaste poort of daar hijzelf draait (`/api/leeft`) en opent dan dat venster. De poort is
 de grendel, geen extra bestand.
 
+**Waar de bundel zich uitpakt.** Een onefile-bundel pakt zichzelf uit en leest al zijn gegevens daar.
+Sinds 17 november 2026 is dat niet `%TEMP%\_MEIxxxxxx` maar `%LOCALAPPDATA%\Astrologie Studio\runtime`
+(`runtime_tmpdir` in de spec). Reden: een opruimer van Windows (`SilentCleanup`, Opslagbeveraking)
+haalt `%TEMP%` leeg terwijl het programma draait. De DLL's blijven dan staan omdat ze in gebruik zijn,
+maar de efemeriden, de pagina en de css verdwijnen - en dan geeft elke berekening een 500 met "SwissEph
+file 'seas_18.se1' not found" terwijl het programma zelf vrolijk blijft draaien. Zie `KNELPUNTEN.md`.
+
+De zelfcontrole laat de uitpakmap zien op de regel `leesmap:`; daar hoort
+`...\Astrologie Studio\runtime\_MEIxxxxxx` te staan, niet `...\Temp\_MEIxxxxxx`. Blijft er na een
+crash een `_MEI...` in die map staan, dan mag die weg: het is een uitgepakte kopie die de volgende
+start opnieuw maakt.
+
 ## 2. Wat de zelfcontrole narekent
 
 `--controle` is geen vinklijstje. Het is de vraag of het programma bij zijn eigen gegevens kan

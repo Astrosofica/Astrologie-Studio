@@ -91,6 +91,28 @@ def initialiseer():
     return swe.version
 
 
+def afsluiten():
+    r"""Geef de efemeridebestanden terug aan het systeem: hoort bij elk afgerond verzoek.
+
+    `set_ephe_path()` opent `sepl` en `semo` meteen; de eerste Chiron-berekening opent `seas`.
+    pyswisseph sluit die nooit zelf, en de schil opent per verzoek een **nieuwe thread**
+    (`ThreadingHTTPServer`), die zijn eigen pad zet en dus zijn eigen drie handles opent. Zonder deze
+    aanroep groeit het aantal open bestandshandles met één tot drie per verzoek.
+
+    Wat er dan gebeurt, is gemeten op de laptop van de gebruiker (18 nov 2026): na een paar uur
+    antwoordde elke berekening met `swisseph.calc_ut: SwissEph file 'seas_18.se1' not found in
+    PATH '...\_MEI0000619c2\efemeriden\'`, terwijl dat bestand er gewoon stond, leesbaar en met de
+    juiste lengte. swisseph meldt **elke** mislukte `fopen` zo, ook als de tafel van de C-runtime vol
+    zit (op Windows 512 open streams). `swe.close()` maakt ze wel vrij: nagemeten op t640,
+    50 verzoeken in eigen threads gaven 150 open handles, met `swe.close()` aan het eind nul groei.
+
+    Ook de thread-vlag gaat terug, anders zet een volgende aanvraag op dezelfde thread het pad niet
+    opnieuw en rekent hij stil op Moshier (zie `initialiseer`).
+    """
+    swe.close()
+    _lokaal.pad_gezet = False
+
+
 def _stand(jd, pid, naam):
     """Eén lichaam uit de efemeriden, of buiten 1800-2399 uit de Moshier-benadering.
 

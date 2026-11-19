@@ -131,7 +131,22 @@ async function bewaarWielAlsPng() {
   // De tekening zoals hij in het vak staat, dus met de stand die op dit moment open is: het enkele wiel
   // of de bi-stand met de transits. De raakvlakken van de leesregel gaan mee, maar die hebben geen
   // vulling en tekenen dus niets.
-  const bron = svg.outerHTML;
+  //
+  // Wat op het scherm verborgen is, moet in de afbeelding ook weg zijn. De schakelaars (aspecten,
+  // tekentint) werken met een klasse op `#wielvak` plus een regel in `20-wiel.css`, en die reizen niet
+  // mee in een losse svg: zonder deze stap kwamen de aspecten terug in de PNG terwijl ze op het scherm
+  // uit stonden. Daarom elke laag die nu verborgen is in de **kloon** een eigen `display:none` geven -
+  // generiek, zodat een laag die er later bij komt hetzelfde gedrag krijgt zonder de CSS na te bouwen.
+  const kloon = svg.cloneNode(true);
+  const schermLagen = svg.querySelectorAll('[id^="laag-"]');
+  const kloonLagen = kloon.querySelectorAll('[id^="laag-"]');
+  schermLagen.forEach((laag, i) => {
+    const stijl = getComputedStyle(laag);
+    if (stijl.display === "none" || stijl.visibility === "hidden") {
+      kloonLagen[i].style.display = "none";
+    }
+  });
+  const bron = kloon.outerHTML;
   const url = URL.createObjectURL(new Blob([bron], { type: "image/svg+xml;charset=utf-8" }));
   const beeld = new Image();
   try {

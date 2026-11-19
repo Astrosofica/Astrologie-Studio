@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller-spec voor Astrologie Studio.
+r"""PyInstaller-spec voor Astrologie Studio.
 
 Bouwen vanaf de projectmap:
 
@@ -21,7 +21,7 @@ Twee smaken uit deze ene spec (20 oktober 2026):
 Eén spec, twee uitkomsten, zodat er geen tweede waarheid over de inhoud van de bundel kan ontstaan:
 wat erin zit is in beide gevallen hetzelfde.
 
-Deze spec doet drie dingen die een kale `pyinstaller schil/server.py` niet doet, en die alle drie
+Deze spec doet vier dingen die een kale `pyinstaller schil/server.py` niet doet, en die alle vier
 nodig zijn omdat het programma meer is dan code:
 
 1. **De gegevens mee.** De efemeriden, de plaatsenlijst, de technieken, de lettertypen en de
@@ -36,6 +36,15 @@ nodig zijn omdat het programma meer is dan code:
    licentieteksten van de lettertypen. Als die niet in de bundel zitten, wijst de bronvermelding
    naar niets - en dan is de OFL niet nagekomen. Ze staan hieronder daarom los vermeld, niet als
    onderdeel van een map die iemand later opruimt.
+
+4. **De uitpakmap buiten `%TEMP%`** (`runtime_tmpdir`, sinds 17 nov 2026). Een onefile-bundel pakt
+   zichzelf uit in `%TEMP%\_MEIxxxxxx` en leest al zijn gegevens daar: efemeriden, pagina, css, js,
+   `plaatsen.json`. Een opruimer van Windows (`SilentCleanup`, Opslagbeveraking) haalt die map leeg
+   terwijl het programma draait - de DLL's zijn in gebruik en blijven staan, de losse
+   gegevensbestanden niet. Het programma lijkt dan te werken tot je iets laat berekenen, en daarna
+   geeft elke vraag een 500 met "SwissEph file 'seas_18.se1' not found". Met deze regel pakt de
+   bootloader uit in `%LOCALAPPDATA%\Astrologie Studio\runtime`, waar geen opruimer komt. Zie
+   `KNELPUNTEN.md` en `controle/controle-temp.ps1`.
 
 De broncode meeleveren (AGPL-3.0) doet deze spec niet: dat is `bouw/maak-bronzip.sh`, en die hoort
 bij elke uitgave naast de .exe te liggen. Zie `bouw/LEESMIJ.md`.
@@ -107,7 +116,12 @@ exe = EXE(
     bootloader_ignore_signals=False,
     strip=False,
     upx=False,                 # UPX is niet nodig en maakt antivirus-scanners zenuwachtig
-    runtime_tmpdir=None,
+    # Waar de bundel zich uitpakt: niet in %TEMP% (punt 4 hierboven), maar in een map van de gebruiker
+    # waar geen opruimer van Windows bij kan. Het pad wordt letterlijk in de bootloader gezet - er
+    # wordt niets aan gerekend - en de Windows-bootloader zet omgevingsvariabelen om (sinds
+    # PyInstaller 4.2), dus %LOCALAPPDATA% wordt per gebruiker het juiste pad. De map maakt de
+    # bootloader zelf aan bij de eerste start.
+    runtime_tmpdir=r"%LOCALAPPDATA%\Astrologie Studio\runtime",
     # Met consolevenster in de testversie (je ziet elke fout), zonder in de versie voor de cursist.
     # Zonder console is er geen `sys.stdout`: `schil/server.py` schrijft dan naar fouten.log en zet
     # het access-log uit, zodat er niets op een leeg uitvoerkanaal knalt.

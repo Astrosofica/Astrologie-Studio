@@ -18,7 +18,7 @@ Het nummer gaat mee in de bestandsnaam van de setup (`astrologie-studio-0.1.0-se
 versies naast elkaar op een schijf te herkennen zijn zonder ze te openen.
 """
 
-VERSIE = "0.6.0"
+VERSIE = "0.6.1"
 
 # Het jaar waar de versie bij hoort, voor de leesbaarheid in het Over-venster en het verslag.
 VERSIE_JAAR = "2026"

@@ -251,9 +251,23 @@ def transitlaag(kaart, standen, spec, maten=None, cx=None, cy=None):
     # met die blokbreedte, zodat het ℞ meetelt en de glyphs er niet omheen kunnen schuiven.
     breed = [sum(_breedte(t["tekst"], t["grootte"], spec, t["sleutel"], maten) for t in rij)
              + marge_in * (len(rij) - 1) for rij in blokken]
-    nodig = [math.degrees(((breed[i] + breed[i + 1]) / 2 + marge) / r_glyf)
-             for i in range(len(volgorde) - 1)]
-    nodig.append(0.0)
+    # De band is een **ring**, geen lijn: de sluiting tussen het laatste en het eerste blok telt mee, en
+    # de rij begint bij het gat met de meeste lucht. Tot 16 nov 2026 stond hier `nodig.append(0.0)` en
+    # begon de rij altijd bij de Ascendant, net als bij de radixlabels: twee standen aan weerszijden van
+    # de Ascendant stonden dan op de rij 359° uit elkaar terwijl ze in het beeld buren zijn. De band is
+    # ruimer dan de radixketen (hoogstens 5,3° per paar), maar dat helpt niet tegen een klein gat: in 3
+    # van 400 kaarten stonden twee glyphs op elkaar (zie `KNELPUNTEN.md` en
+    # `controle/biwheel-ruimte.py`).
+    n_standen = len(volgorde)
+    nodig = [math.degrees(((breed[i] + breed[(i + 1) % n_standen]) / 2 + marge) / r_glyf)
+             for i in range(n_standen)]
+    ruimte = [(basis[(i + 1) % n_standen] - basis[i]) % 360.0 - nodig[i] for i in range(n_standen)]
+    start = (ruimte.index(max(ruimte)) + 1) % n_standen
+    orde = list(range(start, n_standen)) + list(range(start))
+    volgorde = [volgorde[i] for i in orde]
+    basis = [basis[i] for i in orde]
+    blokken = [blokken[i] for i in orde]
+    nodig = [nodig[i] for i in orde]
     hoeken = _spreid(basis, nodig)
 
     uit = []
@@ -524,6 +538,13 @@ def plaats_lichamen(kaart, spec, hoek_van, maten=None):
     Dit is het hart van B4/B5: eerst meten (glyphbreedtes), dan pas verschuiven, met een
     leiderlijn van het label naar de echte positie. De mate van verschuiving wordt gemeten,
     niet gekozen.
+
+    De rij begint sinds 16 nov 2026 bij het **ruimste gat** in plaats van bij de Ascendant. Een rij is
+    een open lijn, dus de sluiting tussen het laatste en het eerste label valt buiten de berekening;
+    begon de rij bij de Ascendant, dan stond een lichaam vlak vóór en vlak ná de Ascendant op de lijn
+    354° uit elkaar terwijl het in het beeld buren zijn (Madonna 16-8-1958: Maan en Mercurius 5,89°
+    terwijl ze 6,79° nodig hebben). Door bij het ruimste gat te beginnen valt de sluiting op een plek
+    waar ruimte is, en houdt de rij op één plek op te liegen.
     """
     maten = maten if maten is not None else _maten(spec)
     MA = spec["maten"]
@@ -532,29 +553,64 @@ def plaats_lichamen(kaart, spec, hoek_van, maten=None):
     lichamen.sort(key=lambda p: (p["lengte"] - kaart["ascendant"]["lengte"]) % 360)
     if not lichamen:
         return [], 0
-    namen = [p["naam"] for p in lichamen]
-    basis = [hoek_van(p["lengte"]) for p in lichamen]
-    breedtes = [[_breedte(t["tekst"], t["grootte"], spec, t["sleutel"], maten)
-                 for t in _lichaam_tokens(p, spec)] for p in lichamen]
+    n = len(lichamen)
+    basis_alle = [hoek_van(p["lengte"]) for p in lichamen]
+    breedtes_alle = [[_breedte(t["tekst"], t["grootte"], spec, t["sleutel"], maten)
+                      for t in _lichaam_tokens(p, spec)] for p in lichamen]
+    nodig_alle = [_nodig_afstand(breedtes_alle[i], breedtes_alle[(i + 1) % n], spec)
+                  for i in range(n)]
 
-    nodig = [_nodig_afstand(breedtes[i], breedtes[i + 1], spec) for i in range(len(breedtes) - 1)]
-    nodig.append(0.0)          # de naad tussen het laatste en het eerste label blijft vrij
+    # Het gat met de meeste lucht wordt de sluiting; daar hoeft niets uit elkaar geschoven te worden.
+    ruimte = [(basis_alle[(i + 1) % n] - basis_alle[i]) % 360.0 - nodig_alle[i] for i in range(n)]
+    start = (ruimte.index(max(ruimte)) + 1) % n
+    orde = list(range(start, n)) + list(range(start))
+
+    lichamen = [lichamen[i] for i in orde]
+    namen = [p["naam"] for p in lichamen]
+    basis = [basis_alle[i] for i in orde]
+    nodig = [nodig_alle[i] for i in orde]
+
     # Eerst rekenen, dan meten: de afstandsregel hierboven werkt langs de rand, maar de
-    # botsingstelling kijkt naar de assen van het beeld. Wat daar nog raakt, krijgt een
-    # ruimere eis en de keten wordt opnieuw gelegd - dat kan de volgorde niet breken, want
-    # alleen de kleinste afstand tussen twee buren groeit.
+    # botsingstelling kijkt naar de assen van het beeld. Wat daar nog raakt, krijgt een ruimere eis en
+    # de keten wordt opnieuw gelegd - dat kan de volgorde niet breken, want alleen de kleinste afstand
+    # tussen twee buren groeit. Verruim daarbij het gat waar het paar écht zit: tot 16 nov 2026 werd
+    # `nodig[min(i, j)]` opgehoogd, en bij een paar over de sluiting is dat het gat aan de andere kant
+    # van de ring (bij Madonna groeide zo het gat Maan-Dagpars van 6,79° naar 45,19°). Kan geen enkel
+    # gat deze botsing oplossen, dan stopt de lus in plaats van te blijven schuiven.
     hoeken = _spreid(basis, nodig)
     for _ in range(60):
         raak = _botsende_paren(lichamen, hoeken, spec, maten)
         if not raak:
             break
-        for a, b in raak:
-            i, j = namen.index(a), namen.index(b)
-            nodig[min(i, j)] += 0.6
+        gaten = _gaten_voor(raak, namen)
+        if not gaten:
+            break
+        for gat in gaten:
+            nodig[gat] += 0.6
         hoeken = _spreid(basis, nodig)
     uit = [(p, h, (h - b + 180) % 360 - 180) for p, h, b in zip(lichamen, hoeken, basis)]
     verschoven = sum(1 for _, _, s in uit if abs(s) > MA["keten_drempel"])
     return uit, verschoven
+
+
+def _gaten_voor(raak, namen):
+    """Welke gaten horen bij deze botsingen?
+
+    Twee buren: hun eigen gat. Het eerste en het laatste label: de sluiting van de rij. Een paar dat
+    verder uit elkaar ligt kan alleen botsen als de rij meer dan één ronde beslaat, en dan bestaat er
+    geen gat dat helpt - dan komt er een lege verzameling terug en stopt de lus.
+    """
+    laatste = len(namen) - 1
+    gaten = set()
+    for a, b in raak:
+        i, j = namen.index(a), namen.index(b)
+        if abs(i - j) == 1:
+            gaten.add(min(i, j))
+        elif {i, j} == {0, laatste}:
+            gaten.add(laatste)
+        else:
+            return set()
+    return gaten
 
 
 def _nodig_afstand(breedte_a, breedte_b, spec):
@@ -593,6 +649,15 @@ def _spreid(basis, nodig):
     for i in range(n - 2, -1, -1):
         x[i] = min(x[i], x[i + 1] - nodig[i])
 
+    # De sluiting telt mee: het laatste label en het eerste staan op de ring ook naast elkaar. Past de
+    # rij niet binnen de 360°, dan schuift de hele rij op - dat verandert geen enkele afstand tussen de
+    # labels onderling. Tot 16 nov 2026 stond hier niets en viel de sluiting helemaal buiten de
+    # berekening, zodat twee buren aan weerszijden van de Ascendant op de rij 354° uit elkaar stonden.
+    tekort = nodig[-1] - ((x[0] + 360.0) - x[-1])
+    if tekort > 0:
+        x = [xi - tekort for xi in x]
+        ruw = [ri - tekort for ri in ruw]
+
     # Groepen die elkaar raken (opeenvolgend en op de kleinste afstand) rond hun eigen zwaartepunt
     # terugzetten; losse labels blijven exact op hun echte graad staan.
     contact = [i for i in range(n - 1) if (x[i + 1] - x[i]) - nodig[i] < 0.05]
@@ -609,10 +674,16 @@ def _spreid(basis, nodig):
             continue
         a, b = groep[0], groep[-1]
         correctie = sum(x[i] - ruw[i] for i in groep) / len(groep)
-        if a > 0:
-            correctie = min(correctie, (x[a] - x[a - 1]) - nodig[a - 1])
-        if b < n - 1:
-            correctie = min(correctie, (x[b + 1] - nodig[b]) - x[b])
+        # De groep mag naar links (positieve correctie) tot zijn linkerbuurman en naar rechts
+        # (negatieve) tot zijn rechterbuurman; over de sluiting heen is dat het laatste
+        # respectievelijk het eerste label van de rij. Tot 16 nov 2026 stond hier alleen een rem naar
+        # links, en een tweede die met `min` de verkeerde kant op wees, zodat een groep ongehinderd
+        # over zijn rechterbuurman heen kon schuiven.
+        links = ((x[a] - x[a - 1]) - nodig[a - 1]) if a > 0 \
+            else ((x[a] + 360.0 - x[n - 1]) - nodig[n - 1])
+        rechts = ((x[b + 1] - x[b]) - nodig[b]) if b < n - 1 \
+            else ((x[0] + 360.0 - x[b]) - nodig[n - 1])
+        correctie = max(-rechts, min(correctie, links))
         for i in groep:
             x[i] -= correctie
 

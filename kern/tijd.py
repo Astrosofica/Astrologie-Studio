@@ -137,6 +137,21 @@ def _label(afkorting):
     return NL_AFKORTING.get(afkorting, afkorting)
 
 
+def dag_begin_utc(year, month, day, timezone_id):
+    """Het UTC-tijdstip (epoch) van middernacht plaatselijk, zonder omweg.
+
+    `local_to_utc` haalt de offset op met de kloktijd alsof die al UT was - bestaande praktijk uit het
+    PHP-programma, die volgens de eigen docstring "hoogstens nabij een overgang" scheelt. Voor de
+    **grens van een tijdvak** is dat precies het uur waarin het misgaat: gemeten over alle 599 zones en
+    alle 365 dagen van 2026 scheelt het op **68 zone-dagen een uur**. Daarom rekent de rand met
+    `zoneinfo` zelf: dezelfde bron, maar zonder de omweg. Bestaat middernacht niet omdat de klok om
+    00:00 vooruit springt (8 zone-dagen in 2026), dan geeft `zoneinfo` de eerstvolgende bestaande
+    kloktijd - 01:00, en dat is ook de tijd waarop die dag begint.
+    """
+    tz = zoneinfo.ZoneInfo(timezone_id)
+    return int(_dt.datetime(year, month, day, 0, 0, 0, tzinfo=tz).timestamp())
+
+
 def get_offset(timezone_id, longitude, timestamp):
     """Levert {offset, source, label} voor een UTC-tijdstip (`timestamp` als epoch).
 

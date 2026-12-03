@@ -187,7 +187,7 @@ def _nulpunt(waarde_van, lo, hi, teken_links):
 
 
 def doorgangen(kaart, van_jd, tot_jd, lichamen=None, aspecten=ASPECTEN, doelnamen=None,
-               huis_ingress=False, stations=False, stap=STAP, voortgang=None):
+               huis_ingress=False, stations=False, stap=STAP, voortgang=None, tijdzone=None):
     """De momenten waarop iets **exact** gebeurt: een aspect, een cuspkruising of een station.
 
     Per regel: het lichaam, de soort (`aspect`, `huis_ingress`, `station`), het radixdoel en de hoek
@@ -199,6 +199,10 @@ def doorgangen(kaart, van_jd, tot_jd, lichamen=None, aspecten=ASPECTEN, doelname
     venster wordt aangeroepen met `{"lichaam", "index", "totaal", "fractie", "doorgangen"}`; de schil
     schrijft daar haar voortgangsregel mee. De verhouding `(index + fractie) / totaal`
     is de voortgang over álle gekozen lichamen en ligt tussen 0 en 1.
+
+    `tijdzone` is de zone waarin de **tijden en de offset** van elke regel staan; zonder die parameter is
+    dat de zone van de horoscoop. De momenten zelf zijn UT en veranderen er niet door (T68): de zone
+    bepaalt alleen wat er naast staat.
     """
     if lichamen is None:
         lichamen = TRAGE
@@ -211,7 +215,7 @@ def doorgangen(kaart, van_jd, tot_jd, lichamen=None, aspecten=ASPECTEN, doelname
         if hoek not in ASPECTEN:
             raise ValueError("Onbekende hoek: %s" % hoek)
 
-    zona = kaart["meta"].get("tijdzone_id") or "Europe/Amsterdam"
+    zona = tijdzone or kaart["meta"].get("tijdzone_id") or "Europe/Amsterdam"
     lengtegraad = kaart["meta"].get("lon", 0.0)
     punten = gevoelige_punten(kaart, aspecten or (), doelnamen, huis_ingress)
     lengtes = doelen(kaart)
@@ -292,7 +296,8 @@ def doorgangen(kaart, van_jd, tot_jd, lichamen=None, aspecten=ASPECTEN, doelname
 VOLGEND_HORIZON = 5 * 365.25
 
 
-def volgende(kaart, van_jd, lichamen=None, aspecten=ASPECTEN, horizon=VOLGEND_HORIZON, stap=STAP):
+def volgende(kaart, van_jd, lichamen=None, aspecten=ASPECTEN, horizon=VOLGEND_HORIZON, stap=STAP,
+             tijdzone=None):
     """Het **eerstvolgende** exacte aspect per transiterend lichaam, vanaf `van_jd`.
 
     Geeft `{naam: regel of None}` in de volgorde van `lichamen`; `None` betekent: binnen de horizon wordt
@@ -307,6 +312,8 @@ def volgende(kaart, van_jd, lichamen=None, aspecten=ASPECTEN, horizon=VOLGEND_HO
     (gemeten: 11:09 sextiel Venus en 16:31 halfvierkant Mercurius zitten in dezelfde stap).
     Wie de eerste treffer van de binnenste lus neemt, krijgt dus niet de vroegste - daarom houdt deze lus
     de **vroegste van de stap** bij en stopt pas daarna.
+
+    `tijdzone` is de zone van de tijden in de uitkomst; zonder die parameter die van de horoscoop.
     """
     if lichamen is None:
         lichamen = LICHAMEN
@@ -317,7 +324,7 @@ def volgende(kaart, van_jd, lichamen=None, aspecten=ASPECTEN, horizon=VOLGEND_HO
         if hoek not in ASPECTEN:
             raise ValueError("Onbekende hoek: %s" % hoek)
 
-    zona = kaart["meta"].get("tijdzone_id") or "Europe/Amsterdam"
+    zona = tijdzone or kaart["meta"].get("tijdzone_id") or "Europe/Amsterdam"
     lengtegraad = kaart["meta"].get("lon", 0.0)
     punten = gevoelige_punten(kaart, aspecten or ())
     lengtes = doelen(kaart)

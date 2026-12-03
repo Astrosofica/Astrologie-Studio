@@ -219,6 +219,8 @@ table.lijst tr.drukkop { display: none; }
     white-space: normal !important; text-align: left !important; }
   body.druk-lijst .dk-naam { display: block; font-size: 11pt; font-weight: 600; color: #111; }
   body.druk-lijst .dk-rest { display: block; font-size: 8.5pt; color: #555; margin-top: 1mm; }
+  /* De selectie en de zone op een eigen regel onder het tijdvak: het tijdvak zelf blijft voluit staan. */
+  body.druk-lijst .dk-extra { display: block; font-size: 8.5pt; color: #555; }
   body.druk-lijst #tr-lijstvak h2 { font-size: 10pt; margin: 0 0 2mm; }
   /* `table-layout: auto` met `!important`, want de schermregel `.tr-scroll table.lijst` zet hem op
      `fixed`. */

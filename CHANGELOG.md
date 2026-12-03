@@ -3,6 +3,83 @@
 Deze lijst gaat mee in de bronzip en staat ook bij de uitgave op GitHub. Het bewijs achter elke regel
 staat in `KNELPUNTEN.md`; de verslagen van de rondes staan in `STATUS.md`.
 
+## 0.6.2 - 3 december 2026
+
+Het tijdvak van de transits en de progressies rekent nu met de kloktijd van de horoscoop in plaats van
+met UT, er is een zoneveld bij het tijdvak, en de inconjunct staat op 2,0° zoals de les zegt. De standen,
+de huizen en de aspecten zelf zijn niet veranderd: bewaarde horoscopen en instellingen blijven werken en
+oude afdrukken blijven kloppen, behalve dat er bij een inconjunct tussen 2,0° en 2,5° een regel minder
+kan staan.
+
+### 1. Het tijdvak begon en eindigde op middernacht UT, niet op de kloktijd van de horoscoop
+
+De schil las *Van* en *Tot* als middernacht UT, terwijl de lijst eronder de kloktijd van de horoscoop
+toont. Veld en lijst gebruikten dus niet dezelfde dagrens. Bij een Utrechtse horoscoop begon
+30-11-2026 om 01:00 en viel het eerste uur weg; bij een horoscoop van New York kwamen de laatste uren
+van de dag ervóór mee (op Jans laptop: regels van de 29e in een tijdvak dat op de 30e begon); en
+*Tot 31-12-2026* betekende 31-12 00:00, zodat de laatste dag vrijwel helemaal wegviel en de twee
+doorgangen van 31 december die er hoorden niet in de lijst stonden.
+
+Ingreep: `dag_begin_utc()` in `kern/tijd.py` rekent de rand met `zoneinfo` zelf in plaats van met de
+omweg van `local_to_utc` (die de kloktijd als UT opzoekt), en *t/m* neemt de laatste dag mee. Gemeten
+over alle 599 zones en alle 365 dagen van 2026 scheelt die omweg op **68 zone-dagen een uur**; op 8
+zone-dagen bestaat middernacht niet omdat de klok om 00:00 vooruit springt, en daar begint de dag om
+01:00 — de eerstvolgende kloktijd, en dus de juiste grens.
+
+### 2. De datum naast een regel was de UTC-datum, met het label van de zone ernaast
+
+`_datum_in_zone()` in `kern/transits.py` en `kern/progressies.py`: één regel hoorde twee zones te
+dragen. Bij een kaart van Auckland stonden twee van de drie regels van 2027 op een andere dag dan de
+klok daar zei. De datum én de tijd komen nu uit dezelfde zone als het label; het moment zelf blijft UT
+en verschuift niet.
+
+### 3. Een zoneveld bij het tijdvak, en de zone staat erbij
+
+Het tijdvak heeft een eigen tijdzoneveld (de keuzelijst bestond al), met de zone van de horoscoop als
+uitgangspunt. In de lijst krijgt elke regel de afkorting van die zone (MET, MEZT, EDT), en boven de
+lijst staat de zone met zijn IANA-naam en offset. Op het scherm en op de afdruk stond nergens bij welke
+zone de tijden golden.
+
+### 4. De datumvelden van het tijdvak nemen de standaardvorm over
+
+`14031985` in *Van* of *Tot* werd pas bij *Berekenen* gelezen, en een onleesbare datum gaf daar een
+melding. Nu doen die velden hetzelfde als het geboortedatumveld: de standaardvorm komt erin zodra je het
+veld verlaat, zonder melding zolang de datum te lezen is. Dat geldt ook voor *Van* en *Tot* bij de
+progressies.
+
+### 5. Wat je zelf typt wordt niet meer stil overschreven
+
+Met een eigen tijdvak in de velden zette één selectiewijziging die op één lichaam uitkwam de velden
+terug naar de standaardperiode van dat lichaam (bij Saturnus 01-01-2026 t/m 31-12-2045), zonder melding.
+De lengte- en beginknoppen mogen de velden vullen — dat is hun belofte — maar het tijdvak dat zich
+automatisch zet zodra er precies één lichaam aanstaat, schrijft nu alleen nog zolang de velden de vorige
+standaard bevatten.
+
+### 6. De afdrukkop van de transits en de progressies
+
+Het tijdvak staat voluit op een eigen regel, met de selectie en de zone eronder; de lijst begint op de
+regel van de zone en de regels zijn ongeveer even lang. Bij de progressies komt de bestandsnaam uit de
+lijst.
+
+### 7. De inconjunct van 2,5° naar 2,0°, en de orbs staan nu onder de lijst
+
+De tabel in `kern/aspecten.py` had één getal dat de les tegensprak: de inconjunct stond op 2,5° waar
+les 20a en 20b 1-2 noemen. Hij staat nu op 2,0. De rest volgt de les of zit binnen zijn marge
+(6 voor 0/90/180, 5 voor 120 bij een lesmarge van 4-6, 4 voor 60 bij 3-4, 2 voor 45/135), dus zonder
+die ene regel was de lijst niet naast de les te controleren.
+
+Gemeten op 300 kaarten (`controle/orb-meting.py`): 1,37 → 1,09 inconjuncten per kaart, en 23% van de
+kaarten raakt er een kwijt. Verder verschuift er niets: de inconjunct is geen hard aspect, dus de
+dominantregel en het meest exacte harde aspect merken er niets van. Kaarten uit de 0.6.x-reeks zijn
+op dit punt niet meer regel voor regel vergelijkbaar met wat er op papier ligt.
+
+De orbs staan sinds deze ronde ook onder de aspectenlijst, uit de kaart (`orb_tabel`, dezelfde regel
+als `weg_punt`): *"Orb is de speling tot de exacte hoek. Per aspect: …"*. De cursist moet de grens
+kunnen zien en navertellen; daarom in de noot en niet achter een tooltip.
+
+De half- en anderhalfvierkant blijven op 2,0°. De vraag of 2,5 daar beter is hoort bij de release van
+de instelbare tabel (STATUS, 6 nov 2026) en niet bij deze ingreep.
+
 ## 0.6.1 - 19 november 2026
 
 Drie reparaties, geen nieuwe functies. De rekenkern is niet aangeraakt; de standen zijn gelijk aan 0.6.0.

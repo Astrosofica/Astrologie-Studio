@@ -43,6 +43,32 @@ let prGebouwd = false;
 let prBezig = false;
 let prUit = null;
 
+// De zone van het tijdvak (T68), dezelfde regel als bij de transits: standaard die van de horoscoop,
+// en één keer zelf kiezen blijft bij die horoscoop staan zolang het programma open is. Niet bewaard,
+// net als daar: na een herstart opent elke horoscoop weer met zijn eigen zone.
+let prZone = "";
+const prZonePerKaart = {};
+function prZoneVanKaart() {
+  const m = (laatste && laatste.kaart && laatste.kaart.meta) || null;
+  return (m && m.tijdzone_id) || "Europe/Amsterdam";
+}
+function prZoneBijwerken() {
+  const zone = prZonePerKaart[kaartSleutel()] || prZoneVanKaart();
+  prZone = zone;
+  const veld = document.getElementById("pr-zone");
+  if (veld) { veld.value = zone; }
+  return zone;
+}
+function prZoneLezen() {
+  const veld = document.getElementById("pr-zone");
+  const eigen = veld ? veld.value.trim() : "";
+  // Een onbekende naam telt niet als keuze: het veld houdt de tekst, de zone blijft die van de kaart.
+  prZone = (eigen && zoneBekend(eigen)) ? eigen : prZoneVanKaart();
+  const sleutel = kaartSleutel();
+  if (sleutel && zoneBekend(eigen)) { prZonePerKaart[sleutel] = prZone; }
+  return prZone;
+}
+
 // Mag deze gebruiker de progressiestand van het wiel?
 function prMag() {
   return !!(laatste && laatste.kaart) && !klokStand() && techniekAan("progressies");
@@ -143,9 +169,16 @@ function bouwProgressies() {
         "<tr><th>Tijdvak</th><td>" +
           "<div class='tr-regel'>" +
             "<label for='pr-van'>Van</label>" +
-            "<input id='pr-van' placeholder='DD-MM-JJJJ'>" +
-            "<label for='pr-tot'>Tot</label>" +
-            "<input id='pr-tot' placeholder='DD-MM-JJJJ'>" +
+            "<input id='pr-van' placeholder='DD-MM-JJJJ' title='De eerste dag van het tijdvak, van 00:00 in de zone hieronder'>" +
+            "<label for='pr-tot'>t/m</label>" +
+            "<input id='pr-tot' placeholder='DD-MM-JJJJ' title='De laatste dag van het tijdvak: die telt helemaal mee, tot 24:00 in de zone hieronder'>" +
+          "</div>" +
+          // De zone hoort bij dezelfde vraag als het tijdvak: wanneer, en in welke klok. Zelfde regel
+          // als bij de transits - de zone van de horoscoop, en één keer kiezen blijft bij die horoscoop.
+          "<div class='tr-regel'>" +
+            "<label for='pr-zone' title='" + TR_ZONE_TIP + "'>Zone</label>" +
+            "<input id='pr-zone' list='zones' autocomplete='off' placeholder='Europe/Amsterdam'" +
+              " title='" + TR_ZONE_TIP + "'>" +
           "</div>" +
           "<div class='tr-regel'>" + periodeStartRegel("pr") +
             periodeKnoppen("progressies", "pr") +
@@ -234,8 +267,33 @@ function bouwProgressies() {
   // Zelf typen zet de knoppen uit: wat er dan staat is niet meer het tijdvak van een knop.
   ["pr-van", "pr-tot"].forEach(id => {
     const veld = document.getElementById(id);
-    if (veld) { veld.addEventListener("input", () => { prPeriodeStand = null; prPeriodeToon(); }); }
+    if (!veld) { return; }
+    veld.addEventListener("input", () => { prPeriodeStand = null; prPeriodeToon(); });
+    // Dezelfde lezer als het geboortedatumveld en als de transits (T68): 1.1.2027 wordt 01-01-2027
+    // zodra je het veld verlaat. De knoppen mogen de velden daarna nog vullen - dat is hun belofte.
+    veld.addEventListener("blur", () => keurDatumVeld(id));
   });
+  // De zone van het tijdvak (T68): IANA afdwingen op blur, en een nieuwe zone leegt de lijst - de
+  // getoonde regels horen bij de vorige zone en zouden anders onder een nieuw label blijven staan.
+  const zoneVeld = document.getElementById("pr-zone");
+  if (zoneVeld) {
+    zoneVeld.addEventListener("blur", () => {
+      const eigen = zoneVeld.value.trim();
+      if (eigen && !zoneBekend(eigen)) { zetMeld("let-op", [zoneFoutTekst(eigen)]); }
+      else if (document.getElementById("meld")) { zetMeld("", []); }
+      prZoneLezen();
+    });
+    zoneVeld.addEventListener("change", () => {
+      prZoneLezen();
+      if (zoneBekend(zoneVeld.value.trim())) { zetMeld("", []); }
+      prUit = null;
+      prLijstKop();
+      // Terug naar het formulier: de strook boven de lijst hoort bij de vorige zone en zou anders
+      // blijven staan alsof er nog een lijst met die zone is.
+      prVouwUit();
+    });
+  }
+  prZoneBijwerken();
   document.getElementById("pr-bereken").addEventListener("click", berekenProgressies);
   Array.from(vak.querySelectorAll("[data-pr-stand]")).forEach(b =>
     b.addEventListener("click", () => prStand(b.getAttribute("data-pr-stand"))));
@@ -299,7 +357,14 @@ function prVouwIn() {
   const leeftijden = (uit.van_leeftijd !== undefined)
     ? "leeftijd " + prLeeftijd(uit.van_leeftijd) + " tot " + prLeeftijd(uit.tot_leeftijd) + " jaar \u00b7 "
     : "";
-  document.getElementById("pr-samenvatting-tekst").textContent = leeftijden + van + " tot " + tot;
+  // De gevraagde datums als ze uit de berekening komen, anders wat er in de velden staat: na een
+  // berekening hoort de strook bij de lijst die er staat, niet bij wat je daarna nog typt (T68).
+  const vanTekst = uit.van_datum ? alsNederlands(uit.van_datum) : van;
+  const totTekst = uit.tot_datum ? alsNederlands(uit.tot_datum) : tot;
+  const zone = uit.tijdzone || prZone || prZoneVanKaart();
+  document.getElementById("pr-samenvatting-tekst").textContent =
+    leeftijden + vanTekst + " t/m " + totTekst + " \u00b7 datums in " + zone +
+    (uit.tijdzone_label ? " (" + uit.tijdzone_label + ")" : "");
 }
 
 function prVouwUit() {
@@ -308,6 +373,19 @@ function prVouwUit() {
   vak.classList.remove("ingeklapt");
   const strook = document.getElementById("pr-samenvatting");
   if (strook) { strook.hidden = true; }
+}
+
+// Een andere horoscoop: de lijst hoort bij de vorige en gaat weg, en de zone van deze horoscoop komt in
+// het veld (T68). Alleen als de tab gebouwd is - anders is er geen veld en geen lijst.
+let prLijstSleutel = "";
+function prActualiseer() {
+  if (!prGebouwd) { return; }
+  const sleutel = kaartSleutel();
+  if (sleutel === prLijstSleutel) { return; }
+  prLijstSleutel = sleutel;
+  prUit = null;
+  prLijstKop();
+  prZoneBijwerken();
 }
 
 function prLijstKop(tekst) {
@@ -328,7 +406,8 @@ function prVoortgang(v) {
   balk.hidden = false;
   document.getElementById("pr-balkvulling").style.width = v.procent + "%";
   document.getElementById("pr-balktekst").textContent =
-    v.procent + "% \u00b7 " + v.lichaam + " \u00b7 " + trGetal(v.regels) + " progressies";
+    v.procent + "% \u00b7 " + v.lichaam + " \u00b7 " + trGetal(v.regels) +
+    (Number(v.regels) === 1 ? " progressie" : " progressies");
 }
 
 // De momentopname: de progressieve kaart van vandaag. Eén verzoek, geen tijdvak - en dus licht genoeg
@@ -603,6 +682,14 @@ async function berekenProgressies() {
   }
   const van = document.getElementById("pr-van").value;
   const tot = document.getElementById("pr-tot").value;
+  // IANA afdwingen (T68): een zone die niet in de keuzelijst staat is geen zone, en dan rekenen we niet
+  // met een gok. Zelfde regel en zelfde melding als bij de transits.
+  const zoneTekst = ((document.getElementById("pr-zone") || {}).value || "").trim();
+  if (zoneTekst && !zoneBekend(zoneTekst)) {
+    zetMeld("let-op", [zoneFoutTekst(zoneTekst)]);
+    return;
+  }
+  prZoneLezen();
 
   prBezig = true;
   const knop = document.getElementById("pr-bereken");
@@ -617,7 +704,7 @@ async function berekenProgressies() {
   try {
       const klaar = await prStroom({
       kaart: laatste.kaart, van: van, tot: tot, lichamen: lichamen,
-      aspecten: aspecten, doelen: doelen,
+      aspecten: aspecten, doelen: doelen, tijdzone: prZone || prZoneVanKaart(),
       huis_ingress: ingress, teken_ingress: teken, stations: stations
     }, prVoortgang);
     zetMeld("", []);
@@ -639,21 +726,27 @@ async function berekenProgressies() {
 
 // Wat er in de selectie staat, in één regel: hoeveel lichamen, welke aspecten, welke aanvullingen en
 // hoe de lijst is ingedeeld. Zonder die regel is een los vel in een map niet te plaatsen.
-function prSelectieTekst() {
+function prIndelingNaam() {
+  return PR_INDELING.filter(k => k[0] === prScheiding).map(k => k[1])[0] || "";
+}
+
+// `zonderIndeling` laat de lijstindeling weg: de kop van het vel zet die op de regel van de zone, zodat
+// de regels op papier ongeveer even lang zijn.
+function prSelectieTekst(zonderIndeling) {
   const lichamen = prWaarden("lichaam"), hoeken = prWaarden("hoek"), doelen = prWaarden("doel");
   const aanvulling = [];
   const aan = (id) => { const e = document.getElementById(id); return !!(e && e.checked); };
   if (aan("pr-ingress")) { aanvulling.push("huis ingress"); }
   if (aan("pr-teken")) { aanvulling.push("teken ingress"); }
   if (aan("pr-stations")) { aanvulling.push("stations"); }
-  const indeling = PR_INDELING.filter(k => k[0] === prScheiding).map(k => k[1])[0] || "";
+  const indeling = prIndelingNaam();
   const delen = [lichamen.length + (lichamen.length === 1 ? " lichaam" : " lichamen")];
   if (hoeken.length && doelen.length) {
     delen.push("aspecten " + hoeken.join(", ") + " op " + doelen.length + " radixpunten");
   } else if (hoeken.length) { delen.push("aspecten " + hoeken.join(", ")); }
   else if (doelen.length) { delen.push(doelen.length + " radixpunten"); }
   if (aanvulling.length) { delen.push(aanvulling.join(", ")); }
-  delen.push("indeling " + indeling);
+  if (!zonderIndeling) { delen.push("indeling " + indeling); }
   return delen.join(" \u00b7 ");
 }
 
@@ -766,10 +859,11 @@ function prToon(uit) {
   vak.innerHTML = h;
 
   // Het woord bij de telling volgt de inhoud, net als bij de transits: staan er alleen aspecten in,
-  // dan heet het ook zo.
-  const eenheid = (rijen.length && rijen.every(r => r.soort === "aspect")) ? "aspecten" : "momenten";
+  // dan heet het ook zo. En bij één is het enkelvoud.
+  const soort = (rijen.length && rijen.every(r => r.soort === "aspect")) ? "aspect" : "moment";
+  const eenheid = (n) => (Number(n) === 1 ? soort : soort + "en");
   const tel = document.getElementById("pr-telling");
-  if (tel) { tel.textContent = trGetal(totaal) + " " + eenheid; }
+  if (tel) { tel.textContent = trGetal(totaal) + " " + eenheid(totaal); }
   const grens = document.getElementById("pr-grens");
   if (grens) {
     if (uit.afgekapt) {

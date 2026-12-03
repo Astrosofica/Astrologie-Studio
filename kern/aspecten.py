@@ -10,6 +10,11 @@ Besluit T18. De regels die het verschil maken:
 
 S/A (scheidend/aanvallend) is hier nagemeten in plaats van overgenomen: per paar wordt
 gekeken of de orb met de tijd kleiner wordt (aanvallend) of groter (scheidend).
+
+**De inconjunct staat op 2,0** (december 2026). In het bronprogramma was dat 2,5, een halve graad
+boven de 1-2 die de les noemt (les 20a/20b); daarmee was hij het enige getal in de tabel dat de les
+tegensprak. De rest volgt de les of zit binnen zijn marge: 6 voor 0/90/180, 5 voor 120 (les 4-6),
+4 voor 60 (les 3-4), 2 voor 45/135.
 """
 
 from __future__ import annotations
@@ -24,7 +29,7 @@ ASPECTEN = [
     {"hoek": 90,  "orb": 6.0, "naam": "Vierkant",          "hard": True},
     {"hoek": 120, "orb": 5.0, "naam": "Driehoek",          "hard": False},
     {"hoek": 60,  "orb": 4.0, "naam": "Sextiel",           "hard": False},
-    {"hoek": 150, "orb": 2.5, "naam": "Inconjunct",        "hard": False},
+    {"hoek": 150, "orb": 2.0, "naam": "Inconjunct",        "hard": False},
     {"hoek": 45,  "orb": 2.0, "naam": "Halfvierkant",      "hard": True},
     {"hoek": 135, "orb": 2.0, "naam": "Anderhalfvierkant", "hard": True},
 ]

@@ -243,7 +243,7 @@ def _nulpunt(waarde_van, lo, hi, teken_links):
 
 def doorgangen(kaart, van_leeftijd, tot_leeftijd, lichamen=None, aspecten=ASPECTEN,
                doelnamen=None, huis_ingress=False, teken_ingress=True, stations=True,
-               stap=STAP, voortgang=None):
+               stap=STAP, voortgang=None, tijdzone=None):
     """De momenten waarop iets **exact** gebeurt, als leeftijd én als datum.
 
     Per regel: het lichaam, de soort (`aspect`, `huis_ingress`, `teken_ingress`, `station`), het
@@ -266,7 +266,7 @@ def doorgangen(kaart, van_leeftijd, tot_leeftijd, lichamen=None, aspecten=ASPECT
         if hoek not in ASPECTEN:
             raise ValueError("Onbekende hoek: %s" % hoek)
 
-    zona = kaart["meta"].get("tijdzone_id") or "Europe/Amsterdam"
+    zona = tijdzone or kaart["meta"].get("tijdzone_id") or "Europe/Amsterdam"
     lengtegraad = kaart["meta"].get("lon", 0.0)
     punten = _punten(kaart, aspecten, doelnamen, huis_ingress, teken_ingress)
     lengtes = doelen(kaart)
@@ -337,6 +337,19 @@ def doorgangen(kaart, van_leeftijd, tot_leeftijd, lichamen=None, aspecten=ASPECT
     }
 
 
+def _datum_in_zone(ts, zona, lengtegraad):
+    """De datum en de kloktijd van een moment **in die zone**, met hun label (T68).
+
+    `ut` blijft het moment zelf. Tot 29 november 2026 stond in `datum` de **UTC**-datum terwijl
+    `offset_label` al de zone van de horoscoop noemde: bij een kaart van Auckland stonden twee van de
+    drie regels van 2027 op een andere dag dan de klok daar zei. Eén regel hoort niet twee zones te
+    dragen.
+    """
+    offset = _tijd.get_offset(zona, lengtegraad, int(ts))
+    lokaal = _tijd.van_epoch(ts + offset["offset"])
+    return lokaal.strftime("%Y-%m-%d"), lokaal.strftime("%H:%M"), offset
+
+
 def _regel(kaart, zona, lengtegraad, naam, soort, leeftijd, snelheid, doel=None, hoek=None,
            punt_lengte=None, doel_lengte=None):
     """Eén regel van de lijst, in de vorm die de schil leest.
@@ -347,8 +360,7 @@ def _regel(kaart, zona, lengtegraad, naam, soort, leeftijd, snelheid, doel=None,
     jd_prog = _jd_van_leeftijd(kaart, leeftijd)
     jd_echt = _kalender_jd(kaart, leeftijd)
     ts = (jd_echt - 2440587.5) * 86400.0
-    # Hele seconden zijn genoeg voor de tijdzone-opzoeking; `int()` kapt af en rondt niets in een stand.
-    offset = _tijd.get_offset(zona, lengtegraad, int(ts))
+    datum, tijd, offset = _datum_in_zone(ts, zona, lengtegraad)
     huis = None
     if soort == "huis_ingress" and doel and doel.startswith("cusp "):
         nummer = int(doel.split()[-1])
@@ -367,7 +379,8 @@ def _regel(kaart, zona, lengtegraad, naam, soort, leeftijd, snelheid, doel=None,
         "hoek": hoek,
         "aspect": _aspect_naam(hoek) if hoek is not None else None,
         "leeftijd": leeftijd,
-        "datum": _tijd.van_epoch(ts).strftime("%Y-%m-%d"),
+        "datum": datum,
+        "tijd": tijd,
         "jd": jd_echt,
         "jd_progressief": jd_prog,
         "ut": _tijd.van_epoch(ts).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -494,15 +507,16 @@ def maanfasen(kaart, tot_leeftijd, stap=STAP, terug=32.0, aantal=8):
             "nu": _fase_nu(kaart, uit, tot_leeftijd), "tot_leeftijd": tot_leeftijd}
 
 
-def _vul_data(kaart, rijen):
+def _vul_data(kaart, rijen, tijdzone=None):
     """De kalenderdatum en het teken bij elke grens (dezelfde omzetting als de lijst gebruikt)."""
-    zona = kaart["meta"].get("tijdzone_id") or "Europe/Amsterdam"
+    zona = tijdzone or kaart["meta"].get("tijdzone_id") or "Europe/Amsterdam"
     lengtegraad = kaart["meta"].get("lon", 0.0)
     for r in rijen:
         jd_echt = _kalender_jd(kaart, r["leeftijd"])
         ts = (jd_echt - 2440587.5) * 86400.0
-        offset = _tijd.get_offset(zona, lengtegraad, int(ts))
-        r["datum"] = _tijd.van_epoch(ts).strftime("%Y-%m-%d")
+        datum, tijd, offset = _datum_in_zone(ts, zona, lengtegraad)
+        r["datum"] = datum
+        r["tijd"] = tijd
         r["ut"] = _tijd.van_epoch(ts).strftime("%Y-%m-%dT%H:%M:%SZ")
         r["offset_sec"] = offset["offset"]
         r["offset_label"] = offset.get("label", "")

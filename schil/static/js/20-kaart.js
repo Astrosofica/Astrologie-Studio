@@ -254,6 +254,20 @@ let aspectSortering = "planeet";
 // dezelfde lijst. Hier blijft alleen de lezing over.
 function wegPunt(k) { return new Set((k && k.weg_punt) || []); }
 
+// De orbs onder de lijst, uit de kaart (`k.orb_tabel`) en niet uit een tweede lijst hier: de getallen
+// staan in `kern/aspecten.py` en nergens anders (zelfde regel als `weg_punt`, T42). De cursist moet
+// kunnen zien waar de grens ligt en hem zelf kunnen navertellen; daarom staat hij in de noot en niet
+// achter een tooltip. De decimale komma komt uit `graden()`: in de weergave staat de komma, in de data
+// de punt.
+function orbNoot(k) {
+  const tabel = (k && k.orb_tabel) || [];
+  if (!tabel.length) { return ""; }
+  const graden = o => (Number.isInteger(o) ? String(o) : String(o).replace(".", ","));
+  return "<p class='lijst-noot orbnoot'><b>Orb</b> is de speling tot de exacte hoek. Per aspect: " +
+    tabel.map(a => a.naam.toLowerCase() + " " + graden(a.orb) + "\u00b0").join(" \u00b7 ") +
+    ". Een aspect telt alleen mee binnen die grens.</p>";
+}
+
 function lijstHTML(k) {
   // De stand in drie stukken met elk een eigen breedte. Als één string schuift het
   // zodiacteken de cijfers op: de glyphs zijn samen niet even breed (Tweeling 0,632 em, Kreeft 0,937 em),
@@ -315,7 +329,7 @@ function lijstHTML(k) {
       ? " <span class='dom'>◆</span> = dominant: een hard aspect naar de Ascendant of het MC " +
         "binnen 2° orb. <span class='exact'>\u25cf</span> = het meest exacte harde aspect tussen twee " +
         "planeten onderling, zonder een dominante planeet erbij."
-      : "") + "</p>";
+      : "") + "</p>" + orbNoot(k);
 }
 
 // De twee knoppen in de kop van de lijst. Ze zijn pas zinvol als de techniek aanstaat: zonder dominant

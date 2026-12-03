@@ -111,7 +111,10 @@ function drukLijstAf() {
   document.body.classList.add("druk-lijst");
   try {
     // De naam van het vel gaat mee.
-    drukAf(drukTitel("transitlijst", drukPeriode("tr-van", "tr-tot")), () => window.print());
+    // Het tijdvak van de lijst die er staat, niet wat er nu in de velden staat: na een berekening mag
+    // je de datums verzetten zonder dat de bestandsnaam bij een ander tijdvak gaat horen (T68).
+    drukAf(drukTitel("transitlijst", trPeriodeVastIso() || drukPeriode("tr-van", "tr-tot")),
+           () => window.print());
   } finally {
     document.body.classList.remove("druk-lijst");
   }
@@ -130,8 +133,16 @@ function trDrukKop() {
   // Geen "afgedrukt op": de printer of Windows zet zelf datum en tijd in de kop.
   // Wat je later wél wilt terugvinden is **welk tijdvak** er op dit vel staat - vandaar het tijdvak
   // vooraan, in lange vorm, met de selectie erachter.
+  // Het tijdvak voluit op zijn eigen regel, en de selectie plus de zone op de regel daaronder. Niet
+  // inkorten: "t/m" levert een paar tekens winst, maar het tijdvak is juist het eerste wat je later
+  // terugzoekt op een vel dat los in een map ligt. Een regel erbij kost niets en is niet te smal.
+  const vol = trInvoerTekst(true);
+  const knip = vol.indexOf(" · ");
+  const periode = knip < 0 ? vol : vol.slice(0, knip);
+  const rest = knip < 0 ? "" : vol.slice(knip + 3);
   return "<span class='dk-naam'>" + esc(regel1) + "</span>" +
-         "<span class='dk-rest'>" + esc(trInvoerTekst(true)) + "</span>";
+         "<span class='dk-rest'>" + esc(periode) + "</span>" +
+         (rest ? "<span class='dk-extra'>" + esc(rest) + "</span>" : "");
 }
 
 // De afdruk van de progressielijst. Dezelfde route als `drukLijstAf()` bij de transits:
@@ -162,10 +173,19 @@ function prDrukLijstAf() {
   }
   document.body.classList.add("druk-lijst");
   try {
-    drukAf(drukTitel("progressielijst", drukPeriode("pr-van", "pr-tot")), () => window.print());
+    // De bestandsnaam hoort bij de lijst die er staat, niet bij wat er nu in de velden staat (T68).
+    drukAf(drukTitel("progressielijst", prPeriodeVastIso() || drukPeriode("pr-van", "pr-tot")),
+           () => window.print());
   } finally {
     document.body.classList.remove("druk-lijst");
   }
+}
+
+// Het tijdvak van de lijst die er staat, als `JJJJ-MM-DD tot JJJJ-MM-DD` voor de bestandsnaam.
+function prPeriodeVastIso() {
+  const uit = prUit || {};
+  if (!uit.van_datum || !uit.tot_datum) { return ""; }
+  return drukDatumIso(uit.van_datum) + " tot " + drukDatumIso(uit.tot_datum);
 }
 
 // De kop van het vel: wie, wanneer geboren, waar - en daaronder het tijdvak **in leeftijden** met de
@@ -176,15 +196,27 @@ function prDrukKop() {
     .filter(deel => deel && deel.trim()).join(" ");
   const regel1 = [meta.naam || "zonder naam", geboren, meta.plaats || ""]
     .filter(deel => deel && String(deel).trim()).join(" \u00b7 ");
-  const van = document.getElementById("pr-van"), tot = document.getElementById("pr-tot");
-  const datums = (van && tot && van.value && tot.value) ? van.value + " tot " + tot.value : "";
   const uit = prUit || {};
+  // De datums van de **lijst**, niet wat er nu in de velden staat; `t/m` in plaats van `tot`, want de
+  // laatste dag telt mee. En de zone erbij: de datums zijn dagen in die klok (T68).
+  const van = uit.van_datum || ((document.getElementById("pr-van") || {}).value || "");
+  const tot = uit.tot_datum || ((document.getElementById("pr-tot") || {}).value || "");
+  const datums = (van && tot) ? van + " t/m " + tot : (van || tot);
   const leeftijden = (uit.van_leeftijd !== undefined && uit.tot_leeftijd !== undefined)
     ? "leeftijd " + prLeeftijd(uit.van_leeftijd) + " tot " + prLeeftijd(uit.tot_leeftijd) + " jaar"
     : "";
-  const rest = [leeftijden, datums, prSelectieTekst()].filter(deel => deel).join(" \u00b7 ");
+  const zone = uit.tijdzone || prZone || prZoneVanKaart();
+  const zoner = "datums in " + zone + (uit.tijdzone_label ? " (" + uit.tijdzone_label + ")" : "");
+  // Drie regels onder de naam: het tijdvak met de leeftijden, de selectie, en daaronder de indeling met
+  // de zone. Niet inkorten - een vel dat los in een map ligt, moet zichzelf kunnen uitleggen.
+  const periode = [leeftijden, datums].filter(deel => deel).join(" \u00b7 ");
+  // De indeling staat bij de zone en niet bij de selectie: zo zijn de regels op papier ongeveer even
+  // lang (Jans opmerking na het eerste vel), en het zijn ook de twee dingen die je achteraf zoekt.
+  const laatsteRegel = ["indeling " + prIndelingNaam(), zoner].filter(deel => deel).join(" \u00b7 ");
   return "<span class='dk-naam'>" + esc(regel1) + "</span>" +
-         "<span class='dk-rest'>" + esc(rest) + "</span>";
+         "<span class='dk-rest'>" + esc(periode) + "</span>" +
+         "<span class='dk-extra'>" + esc(prSelectieTekst(true)) + "</span>" +
+         "<span class='dk-extra'>" + esc(laatsteRegel) + "</span>";
 }
 
 // Het A4-blad als preview passend maken in het venster.

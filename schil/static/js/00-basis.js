@@ -133,6 +133,53 @@ function alsUtNederlands(utc) {
 
 const GLYF_TEKEN = {"Ram":"♈","Stier":"♉","Tweelingen":"♊","Kreeft":"♋","Leeuw":"♌","Maagd":"♍",
   "Weegschaal":"♎","Schorpioen":"♏","Boogschutter":"♐","Steenbok":"♑","Waterman":"♒","Vissen":"♓"};
+// ── Tijdzone en datum, gedeeld door de techniektabs (T68) ──────────────────────────────────────────
+//
+// Staat in dit bestand omdat zowel de transits als de progressies hetzelfde veld en dezelfde lezer
+// hebben. Eén regel, twee gebruikers - anders gaan ze op een dag uit elkaar lopen.
+
+// Staat deze naam in de keuzelijst van de tijdzone? Die lijst komt van de schil (`/api/plaatsen`) en
+// bevat precies de namen die `zoneinfo` kent. Een zelfgetypte naam die er niet in staat is dus geen
+// IANA-naam, en die laten we niet door: anders rekent de ene helft van het scherm met een andere zone
+// dan de andere, en dan liegt één van de twee.
+function zoneBekend(waarde) {
+  if (!waarde) { return true; }
+  const lijst = document.getElementById("zones");
+  const opties = lijst ? Array.from(lijst.options) : [];
+  if (!opties.length) { return true; }   // lijst nog niet geladen: dan keurt de schil hem alsnog
+  return opties.some(o => o.value === waarde);
+}
+
+function zoneFoutTekst(waarde) {
+  return "De tijdzone '" + waarde + "' bestaat niet. Kies een naam uit de keuzelijst, " +
+         "bijvoorbeeld Europe/Amsterdam.";
+}
+
+// Dezelfde lezer als het geboortedatumveld: zodra je het veld verlaat komt de standaardvorm erin
+// (30.11.2026 wordt 30-11-2026), en zolang de datum te lezen is gebeurt dat stil. Een onleesbare datum
+// wordt pas bij Berekenen gemeld - de poort staat bij de berekening, niet bij het tabben.
+// `na` wordt aangeroepen zodra de lezer de vorm heeft gezet: het formulier dat het veld bezit weet dan
+// dat dit niet meer de standaard van het programma is.
+async function keurDatumVeld(id, na) {
+  const veld = document.getElementById(id);
+  if (!veld) { return; }
+  const waarde = veld.value.trim();
+  if (!waarde) { return; }
+  try {
+    const r = await fetch("/api/invoer", { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ datum: waarde }) });
+    if (!r.ok) { return; }
+    const j = await r.json();
+    if (!j.datum || veld.value.trim() !== waarde) { return; }
+    if (j.datum !== waarde) {
+      veld.value = j.datum;
+      if (na) { na(); }
+    }
+  } catch (e) {
+    // Zwijgen: dit is een leesregel, geen poort. Wat er niet doorkomt, keurt Berekenen alsnog.
+  }
+}
+
 function glyfTeken(t) { return "<span class='glyf'>" + (GLYF_TEKEN[t] || "?") + "</span>"; }
 
 // De twee aanvullingen van jaar 1: element/kruisverdeling en heerschappen.

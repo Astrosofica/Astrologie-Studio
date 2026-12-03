@@ -25,11 +25,110 @@ const TR_TEKENS = ["Ram", "Stier", "Tweelingen", "Kreeft", "Leeuw", "Maagd", "We
                    "Schorpioen", "Boogschutter", "Steenbok", "Waterman", "Vissen"];
 // Het glyph én de naam van MC zijn dezelfde afkorting; zonder deze regel staat er "MC MC" in de lijst.
 const TR_NAAM = { "MC": "Midhemel" };
+// Wat het zoneveld belooft (T68). Dezelfde regel geldt voor de grenzen: die liggen ook in deze zone.
+const TR_ZONE_TIP = "De tijdzone waarin de tijden en de grenzen van dit tijdvak staan. " +
+  "Leeg betekent: de zone van de horoscoop.";
 // De grens op de lijst woont in de schil (GRENS_LIJST) en komt mee als `grens`: de pagina tekent wat
 // ze krijgt en zegt hoeveel er zijn. Eén grens, één bron.
 let trVorm = null;               // namen en tekens van de schil (/api/technieken -> vorm)
 let trGebouwd = false;
 let trBezig = false;
+let trVast = null;               // het tijdvak waarmee de lijst gemaakt is: {van, tot, zone, labels}
+
+// --- De zone van het tijdvak (T68) ---------------------------------------------------------------
+// De tijden in de lijst zijn de kloktijd van de **gekozen zone**, en de daggrens van het tijdvak ligt
+// daar ook. Standaard is dat de zone van de horoscoop: bij een horoscoop van New York hoort New Yorkse
+// tijd, en wie zijn eigen klok wil, kiest hem zelf in het veld.
+//
+// De keuze hangt aan de **horoscoop** en niet aan de sessie (Jans besluit): open je een andere
+// horoscoop, dan hoort daar weer zijn eigen zone bij. Het geheugen staat in het scherm en wordt niet
+// bewaard — dit is een weergavekeuze, geen gegeven van de horoscoop.
+let trZone = "";
+const trZonePerKaart = {};
+
+function trZoneVanKaart() {
+  const m = (laatste && laatste.kaart && laatste.kaart.meta) || null;
+  return (m && m.tijdzone_id) || "";
+}
+
+// Het veld vullen: de onthouden keuze van deze horoscoop, anders de zone van de horoscoop zelf.
+function trZoneBijwerken() {
+  const zone = trZonePerKaart[kaartSleutel()] || trZoneVanKaart();
+  trZone = zone;
+  const veld = document.getElementById("tr-zone");
+  if (veld) { veld.value = zone; }
+}
+
+// Wat er in het veld staat is de zone; leeg betekent: die van de horoscoop.
+function trZoneLezen() {
+  const veld = document.getElementById("tr-zone");
+  const eigen = veld ? veld.value.trim() : "";
+  // Een onbekende naam telt niet als keuze: het veld houdt de tekst (die mag je verbeteren), maar de
+  // zone blijft die van de horoscoop tot je een naam kiest die bestaat.
+  trZone = (eigen && zoneBekend(eigen)) ? eigen : trZoneVanKaart();
+  const sleutel = kaartSleutel();
+  if (sleutel && zoneBekend(eigen)) { trZonePerKaart[sleutel] = trZone; }
+  return trZone;
+}
+
+// Een kalenderdag, zonder tijdzone. Date.UTC is hier een kalender en geen tijdstip: optellen en
+// aftellen van dagen en jaren mag geen zomertijd in de uitkomst krijgen.
+function trKalender(jaar, maand, dag) {
+  return new Date(Date.UTC(jaar, maand - 1, dag));
+}
+
+function trKalenderVeld(d) {
+  const twee = n => String(n).padStart(2, "0");
+  return twee(d.getUTCDate()) + "-" + twee(d.getUTCMonth() + 1) + "-" + d.getUTCFullYear();
+}
+
+// "Vandaag" in de gekozen zone. De klok van de bezoeker zegt daar niets over: in Nieuw-Zeeland is het
+// morgen terwijl het hier nog gisteren is, en dan zet de knop "vandaag" de verkeerde dag in het veld.
+function trVandaagInZone(zone) {
+  const nu = new Date();
+  try {
+    const delen = new Intl.DateTimeFormat("en-CA", { timeZone: zone || undefined, year: "numeric",
+      month: "2-digit", day: "2-digit" }).formatToParts(nu);
+    const pak = t => Number((delen.find(d => d.type === t) || {}).value);
+    const uit = { jaar: pak("year"), maand: pak("month"), dag: pak("day") };
+    if (uit.jaar && uit.maand && uit.dag) { return uit; }
+    throw new Error("geen delen");
+  } catch (e) {
+    return { jaar: nu.getFullYear(), maand: nu.getMonth() + 1, dag: nu.getDate() };
+  }
+}
+
+// Een UT-moment uit de schil ("jjjj-mm-dd uu:mm:ss") als kloktijd in de gekozen zone.
+function trMomentInZone(utcTekst, zone) {
+  const t = Date.parse(String(utcTekst || "").replace(" ", "T") + "Z");
+  if (!t) { return ""; }
+  try {
+    return new Intl.DateTimeFormat("nl-NL", { timeZone: zone || undefined, hour: "2-digit",
+      minute: "2-digit", second: "2-digit" }).format(new Date(t));
+  } catch (e) {
+    return "";
+  }
+}
+
+// Wat de gebruiker zelf typt wordt nooit stil overschreven (T68). Het programma onthoudt wat het zelf
+// in een veld zette; staat er iets anders in, dan blijft dat staan. Een knop die je indrukt mag het
+// veld wél zetten — dat is zijn belofte, en hij vult niet meer dan een invoerveld.
+const trStandaard = { "tr-van": "", "tr-tot": "" };
+
+function trVulDatum(id, waarde, force) {
+  const veld = document.getElementById(id);
+  if (!veld) { return false; }
+  const vorige = trStandaard[id];
+  const eigen = veld.value.trim();
+  // Een veld zonder geheugen (de progressies, die doen nog niet mee met T68) gedraagt zich als vroeger.
+  if (!force && eigen && vorige !== undefined && eigen !== vorige) { return false; }
+  veld.value = waarde;
+  trStandaard[id] = waarde;
+  return true;
+}
+
+// Dezelfde lezer als het geboortedatumveld staat in `00-basis.js` (`keurDatumVeld`), zodat de
+// progressies hem ook gebruiken en de twee niet uit elkaar kunnen lopen.
 
 // Eén notatie voor een stand, net als de rest van het scherm: graad (twee cijfers), tekenglyph, minuut.
 function trPos(lengte) {
@@ -48,10 +147,9 @@ function trMoment(ut, offset) {
            tijd: twee(d.getUTCHours()) + ":" + twee(d.getUTCMinutes()) };
 }
 
-// Nederlands datumformaat in het veld (de lezer van de kern aanvaardt het, en het is wat hij typt).
+// Een datum in het veld, als kalenderdag (niet als tijdstip: zie `trKalender`).
 function trDatumVeld(d) {
-  const twee = n => String(n).padStart(2, "0");
-  return twee(d.getDate()) + "-" + twee(d.getMonth() + 1) + "-" + d.getFullYear();
+  return trKalenderVeld(d);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -60,25 +158,27 @@ function trDatumVeld(d) {
 // Twee dingen horen bij elkaar: **waar het jaar begint** (vandaag of 1 januari) en **hoeveel jaar** je
 // wilt. De twee datumvelden blijven voor wie iets specifieks bekijkt; deze knoppen zijn er om niet na
 // te denken. Daarom vullen ze niet alleen de velden maar rekenen ze ook meteen.
+//
+// `zone` is de zone waarin "vandaag" en "1 januari" gelden. Zonder zone is dat de klok van de bezoeker —
+// de progressies doen dat nog (T68 gaat over de transits) — en met een zone die van het tijdvak, want
+// "vandaag" hoort bij dezelfde klok als de tijden in de lijst.
 // ---------------------------------------------------------------------------------------------
 const PERIODE_LENGTES = { transits: [1, 2, 3, 5], progressies: [1, 5, 10, 20] };
 
-function periodeVul(vanId, totId, lengte, beginJanuari) {
-  const nu = new Date();
+function periodeVul(vanId, totId, lengte, beginJanuari, force, zone) {
+  const vandaag = trVandaagInZone(zone);
   let van, tot;
   if (beginJanuari) {
     // Een kalenderjaar is 1 januari tot en met 31 december: "1 jaar" vanaf 1 januari is het jaar zelf,
     // niet 1 januari van het volgende jaar (dat is dezelfde dag nog een keer).
-    van = new Date(nu.getFullYear(), 0, 1);
-    tot = new Date(nu.getFullYear() + Number(lengte) - 1, 11, 31);
+    van = trKalender(vandaag.jaar, 1, 1);
+    tot = trKalender(vandaag.jaar + Number(lengte) - 1, 12, 31);
   } else {
-    van = new Date(nu.getFullYear(), nu.getMonth(), nu.getDate());
-    tot = new Date(van.getTime());
-    tot.setFullYear(tot.getFullYear() + Number(lengte));
+    van = trKalender(vandaag.jaar, vandaag.maand, vandaag.dag);
+    tot = trKalender(vandaag.jaar + Number(lengte), vandaag.maand, vandaag.dag);
   }
-  const v = document.getElementById(vanId), t = document.getElementById(totId);
-  if (v) { v.value = trDatumVeld(van); }
-  if (t) { t.value = trDatumVeld(tot); }
+  trVulDatum(vanId, trDatumVeld(van), force);
+  trVulDatum(totId, trDatumVeld(tot), force);
 }
 
 // De schakelaar **waar het tijdvak begint** staat op de regel van de lengteknoppen, ervoor: hij hoort
@@ -167,10 +267,6 @@ function bouwTransits() {
         "<button type='button' class='tr-schakel' data-tr-geen='" + soort + "'>alles uit</button>" +
       "</div><div class='tr-vakken'>" + vakjes + "</div></div></td></tr>";
 
-  const vandaag = new Date();
-  const overEenJaar = new Date(vandaag.getTime());
-  overEenJaar.setFullYear(overEenJaar.getFullYear() + 1);
-
   vak.innerHTML =
     // Twee standen in één tab: het formulier met de lijst is een eigen instrument,
     // en de standen van dit moment staan daar los van. De strip kost 22 px en geeft de lijst de volle breedte en hoogte terug.
@@ -204,14 +300,23 @@ function bouwTransits() {
       // **De B-variant, voor beide technieken**. Een labelkolom links en per onderwerp één rij; de rijkoppen doen wat de groeps koppen deden.
       "<table class='tr-tabel'>" +
         "<tr><th>Tijdvak</th><td>" +
-          // De labels Van/Tot staan **naast** de velden en niet erboven (16 px lager, en even duidelijk):
+          // De labels Van/t/m staan **naast** de velden en niet erboven (16 px lager, en even duidelijk):
           // een plaatshouder in het veld valt weg zodra er een datum in staat, en dan zie je niet meer
-          // welke van de twee "van" is.
+          // welke van de twee "van" is. `t/m` en niet `Tot`: de laatste dag telt mee (T68), en dat is
+          // ook wat de ingeklapte regel boven de lijst al zei.
           "<div class='tr-regel'>" +
             "<label for='tr-van'>Van</label>" +
-            "<input id='tr-van' value='" + trDatumVeld(vandaag) + "' placeholder='DD-MM-JJJJ'>" +
-            "<label for='tr-tot'>Tot</label>" +
-            "<input id='tr-tot' value='" + trDatumVeld(overEenJaar) + "' placeholder='DD-MM-JJJJ'>" +
+            "<input id='tr-van' placeholder='DD-MM-JJJJ'>" +
+            "<label for='tr-tot'>t/m</label>" +
+            "<input id='tr-tot' placeholder='DD-MM-JJJJ'>" +
+          "</div>" +
+          // De zone op een eigen regel. Naast Van en t/m propt het de rij dicht: bij 150 % is de rij
+          // precies vol (gemeten op 1440, 1280 en 1024 px breed), en op een eigen regel blijft er
+          // overal ruimte over. Hij hoort bij dezelfde vraag: wanneer, en in welke klok.
+          "<div class='tr-regel'>" +
+            "<label for='tr-zone' title='" + TR_ZONE_TIP + "'>Zone</label>" +
+            "<input id='tr-zone' list='zones' autocomplete='off' placeholder='Europe/Amsterdam'" +
+              " title='" + TR_ZONE_TIP + "'>" +
           "</div>" +
           "<div class='tr-regel'>" + periodeStartRegel("tr") +
             periodeKnoppen("transits", "tr") +
@@ -265,12 +370,45 @@ function bouwTransits() {
   Array.from(vak.querySelectorAll("[data-tr-jaar]")).forEach(b =>
     b.addEventListener("click", () => {
       trPeriodeStand = Number(b.getAttribute("data-tr-jaar"));
-      // Alleen de datums, geen berekening: de gebruiker drukt altijd eerst op Berekenen.
-      periodeVul("tr-van", "tr-tot", trPeriodeStand, trBeginJanuari());
+      // Alleen de datums, geen berekening: de gebruiker drukt altijd eerst op Berekenen. Een knop die
+      // je indrukt mag de velden zetten — ook boven een datum die je zelf typte (T68).
+      periodeVul("tr-van", "tr-tot", trPeriodeStand, trBeginJanuari(), true, trZoneLezen());
       periodeKnoppenToon("tr", trPeriodeStand);
     }));
   Array.from(vak.querySelectorAll("[data-tr-start]")).forEach(b =>
     b.addEventListener("click", () => periodeStartKies("tr", b.getAttribute("data-tr-start"))));
+  // De zone: kiezen, en dan is de lijst die er staat van een ander tijdvak. Hij gaat weg in plaats van
+  // met oude tijden onder een nieuw label te blijven staan.
+  const zoneVeld = document.getElementById("tr-zone");
+  if (zoneVeld) {
+    // IANA afdwingen (T68). Op blur, niet bij elke toets: je moet "Europe/Ams" kunnen typen zonder
+    // meteen een rode regel te krijgen. Een onbekende naam laat de berekening niet door, en de
+    // momentopname valt zolang terug op de zone van de horoscoop - zo kan geen van beide panelen iets
+    // anders doen dan het andere.
+    zoneVeld.addEventListener("blur", () => {
+      const eigen = zoneVeld.value.trim();
+      if (eigen && !zoneBekend(eigen)) { zetMeld("let-op", [zoneFoutTekst(eigen)]); }
+      else if (document.getElementById("meld")) { zetMeld("", []); }
+      trZoneLezen();
+    });
+    zoneVeld.addEventListener("change", () => {
+      trZoneLezen();
+      // Is de zone nu wel goed, dan mag de melding van de typefout weg: anders blijft er een rode regel
+      // staan bij een veld dat allang klopt.
+      if (zoneBekend(zoneVeld.value.trim())) { zetMeld("", []); }
+      trVast = null;
+      trUit = null;          // ook de oude berekening: de lijstindeling mag hem niet terugtoveren
+      trLijstKop();
+      trVouwUit(false);
+      if (trStandNu) { trNu(); }
+    });
+  }
+  // De datumvelden doen wat het geboortedatumveld doet: de standaardvorm erin zodra je het veld verlaat.
+  ["tr-van", "tr-tot"].forEach(id => {
+    const veld = document.getElementById(id);
+    if (!veld) { return; }
+    veld.addEventListener("blur", () => keurDatumVeld(id, () => { trStandaard[id] = ""; }));
+  });
   // Eén luisteraar op het vak: de standen van nu worden bij elke tik opnieuw neergezet, dus knoppen
   // in die tabel zouden hun luisteraar met de tekening verliezen.
   vak.addEventListener("click", (e) => {
@@ -288,10 +426,12 @@ function bouwTransits() {
   Array.from(vak.querySelectorAll("[data-tr-stand]")).forEach(b =>
     b.addEventListener("click", () => trStand(b.getAttribute("data-tr-stand"))));
   trLijstKop();
+  // Het zoneveld eerst: daar hangt af wat "vandaag" en "1 januari" zijn.
+  trZoneBijwerken();
   // De beginstand is het kalenderjaar: 1 januari van dit jaar, één jaar. Vult de keuze van één
   // enkel lichaam het tijdvak met zijn eigen lengte, dan is er geen lengte gekozen en dooft de knop.
   trPeriodeStand = 1;
-  periodeVul("tr-van", "tr-tot", 1, trBeginJanuari());
+  periodeVul("tr-van", "tr-tot", 1, trBeginJanuari(), true, trZone);
   periodeKnoppenToon("tr", trPeriodeStand);
   periodeStartToon("tr", trStart);
   if (trPeriodeInvullen(true)) {
@@ -305,19 +445,37 @@ function bouwTransits() {
 // De standaardperiode is een invulhulp: staat er precies één lichaam aan, dan vult het tijdvak zich
 // met de periode die bij dat lichaam hoort (±150-200 regels). Bij meer dan één lichaam blijft het
 // tijdvak staan — één periode voor de hele lijst kan nu eenmaal niet bij elk lichaam passen.
+//
+// `begin` is waar en alleen waar bij het openen van het formulier: dan mag de hulp de velden zetten.
+// Komt hij van een selectiewijziging, dan schrijft hij alleen zolang de velden nog de vorige standaard
+// bevatten — wat de gebruiker zelf typte blijft staan (T68).
 function trPeriodeInvullen(begin) {
   const aan = trWaarden("lichaam");
   if (aan.length !== 1) { return false; }
   const jaren = TR_PERIODE[aan[0]];
   if (!jaren) { return false; }
-  // Dezelfde schakelaar als de knoppen: begint het tijdvak op 1 januari, dan ook hier.
-  const van = trBeginJanuari() ? new Date(new Date().getFullYear(), 0, 1) : new Date();
-  const tot = new Date(van.getTime());
-  tot.setTime(van.getTime() + jaren * 365.2425 * 86400000);
-  const v = document.getElementById("tr-van"), t = document.getElementById("tr-tot");
-  if (v) { v.value = trDatumVeld(van); }
-  if (t) { t.value = trDatumVeld(tot); }
-  return true;
+  // Beide velden of geen van beide: één datum uit de hulp en één die de gebruiker typte is geen
+  // tijdvak. Bij het openen van het formulier staat er nog niets, dus dan geldt deze regel niet.
+  if (!begin && !(trDatumVrij("tr-van") && trDatumVrij("tr-tot"))) { return false; }
+  // Dezelfde schakelaar als de knoppen: begint het tijdvak op 1 januari, dan ook hier. En dezelfde
+  // zone: "vandaag" is vandaag in de klok van het tijdvak.
+  const vandaag = trVandaagInZone(trZone);
+  const van = trBeginJanuari() ? trKalender(vandaag.jaar, 1, 1)
+                               : trKalender(vandaag.jaar, vandaag.maand, vandaag.dag);
+  const tot = new Date(van.getTime() + jaren * 365.2425 * 86400000);
+  const een = trVulDatum("tr-van", trDatumVeld(van), begin);
+  const twee = trVulDatum("tr-tot", trDatumVeld(tot), begin);
+  return een && twee;
+}
+
+// Staan de twee datumvelden nog vrij voor de invulhulp? Een half tijdvak (de ene datum zelf getypt,
+// de andere uit de standaard) is geen tijdvak: dan schrijft de hulp niets.
+function trDatumVrij(id) {
+  const veld = document.getElementById(id);
+  if (!veld) { return false; }
+  const eigen = veld.value.trim();
+  const vorige = trStandaard[id];
+  return !eigen || vorige === undefined || eigen === vorige;
 }
 
 function trLijstKop(tekst) {
@@ -365,9 +523,19 @@ async function berekenTransits() {
   }
   const van = document.getElementById("tr-van").value;
   const tot = document.getElementById("tr-tot").value;
+  const zone = trZoneLezen();
 
   trBezig = true;
   const knop = document.getElementById("tr-bereken");
+  // IANA afdwingen (T68): een zone die niet in de keuzelijst staat is geen zone, en dan rekenen we
+  // niet met een gok. De melding zegt wat er moet gebeuren; het veld houdt de tekst zodat je hem kunt
+  // verbeteren.
+  const zoneTekst = ((document.getElementById("tr-zone") || {}).value || "").trim();
+  if (zoneTekst && !zoneBekend(zoneTekst)) {
+    zetMeld("let-op", [zoneFoutTekst(zoneTekst)]);
+    trBezig = false;                 // de vlag is al gezet; zonder dit blijft de knop hangen
+    return;
+  }
   const oud = knop.textContent;
   knop.disabled = true;
   knop.textContent = "bezig…";
@@ -381,7 +549,7 @@ async function berekenTransits() {
     const ant = await fetch("/api/transits", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ kaart: laatste.kaart, van: van, tot: tot, lichamen: lichamen,
-                             aspecten: aspecten, doelen: doelen,
+                             aspecten: aspecten, doelen: doelen, tijdzone: zone,
                              huis_ingress: ingress, stations: stations })
     });
     if (!ant.ok) {
@@ -465,9 +633,26 @@ function trToon(uit) {
     const [dg, mm, jr] = d.split("-");
     return jr + "-" + String(mm).padStart(2, "0") + "-" + String(dg).padStart(2, "0");
   };
+  // Het tijdvak **waarmee deze lijst gemaakt is** (T68). De strook boven de lijst en de kop van het vel
+  // lezen hieruit en niet uit de velden: wie na een berekening een andere datum typt, hoort geen kop te
+  // krijgen die bij een andere lijst hoort.
+  trVast = { van: uit.van_datum || (document.getElementById("tr-van") || {}).value || "",
+             tot: uit.tot_datum || (document.getElementById("tr-tot") || {}).value || "",
+             zone: uit.tijdzone || trZone || trZoneVanKaart(),
+             labels: [] };
+  // De afkortingen die in deze lijst voorkomen; staat er geen enkele regel in, dan die van de begindag.
+  if (uit.tijdzone_label) { trVast.labels.push(uit.tijdzone_label); }
+  zichtbaar.forEach(e => {
+    const l = e.offset_label || "";
+    if (l && trVast.labels.indexOf(l) < 0) { trVast.labels.push(l); }
+  });
+
   const nu = new Date();
-  const vandaagSleutel = nu.getFullYear() + "-" + String(nu.getMonth() + 1).padStart(2, "0") + "-" +
-    String(nu.getDate()).padStart(2, "0");
+  // "Vandaag" is vandaag in de zone van het tijdvak, niet in de zone van de bezoeker: bij een New
+  // Yorkse lijst kan het hier al morgen zijn.
+  const vandaagDelen = trVandaagInZone(trVast.zone);
+  const vandaagSleutel = vandaagDelen.jaar + "-" + String(vandaagDelen.maand).padStart(2, "0") + "-" +
+    String(vandaagDelen.dag).padStart(2, "0");
   // Het tijdvak komt uit de twee datums van het formulier: die bepalen de lijst, ook als de eerste
   // doorgang pas weken later valt. Zonder die velden (theoretisch) valt hij terug op de lijst zelf.
   const vanVeld = document.getElementById("tr-van"), totVeld = document.getElementById("tr-tot");
@@ -476,10 +661,14 @@ function trToon(uit) {
   const laatsteSleutel = zichtbaar.length
     ? sleutelVan(trMoment(zichtbaar[zichtbaar.length - 1].ut,
                           zichtbaar[zichtbaar.length - 1].offset_sec).datum) : "";
-  const vanSleutel = (vanVeld && vanVeld.value) ? sleutelVan(vanVeld.value) : eersteSleutel;
-  const totSleutel = (totVeld && totVeld.value) ? sleutelVan(totVeld.value) : laatsteSleutel;
-  const vandaagTekst = "vandaag · " + nu.getDate() + " " + TR_MAAND[nu.getMonth()] + " " +
-    nu.getFullYear();
+  const vanSleutel = trVast.van ? sleutelVan(trVast.van) : eersteSleutel;
+  const totSleutel = trVast.tot ? sleutelVan(trVast.tot) : laatsteSleutel;
+  const vandaagTekst = "vandaag · " + vandaagDelen.dag + " " + TR_MAAND[vandaagDelen.maand - 1] + " " +
+    vandaagDelen.jaar;
+  // Dezelfde dag als DD-MM-JJJJ, in de vorm die `groepVan` leest: daarmee bepaalt de lijn "vandaag" bij
+  // welke band hij hoort (T68-gevolg: de lijn hoort bij een datum, niet bij de band waar hij valt).
+  const vandaagDatum = String(vandaagDelen.dag).padStart(2, "0") + "-" +
+    String(vandaagDelen.maand).padStart(2, "0") + "-" + vandaagDelen.jaar;
   const binnenTijdvak = !!zichtbaar.length && vandaagSleutel >= vanSleutel &&
     vandaagSleutel <= totSleutel;
   let vandaagGeweest = false;
@@ -505,7 +694,7 @@ function trToon(uit) {
       const g = groepVan(m.datum);
       if (g.sleutel !== vorigeSleutel) {
         vorigeSleutel = g.sleutel;
-        groepen.push({ naam: g.naam, rijen: [] });
+        groepen.push({ sleutel: g.sleutel, naam: g.naam, rijen: [] });
         zebra = 0;
       }
     }
@@ -570,12 +759,30 @@ function trToon(uit) {
     // en is het een streep zonder betekenis. Dan blijft hij weg.
     if (verledenInLijst && !vandaagGeweest && binnenTijdvak && sleutelVan(m.datum) >= vandaagSleutel) {
       vandaagGeweest = true;
-      groepen[groepen.length - 1].rijen.push(
-        "<tr class='vandaagrij'><td colspan='6'>" + vandaagTekst + "</td></tr>");
+      const rij = "<tr class='vandaagrij'><td colspan='6'>" + vandaagTekst + "</td></tr>";
+      // De lijn hoort bij een **datum**, niet bij de band waarin hij toevallig valt. Heeft november geen
+      // doorgangen meer en is de eerste regel 3 december, dan kreeg hij de band van december boven zich
+      // en leek het of vandaag in december lag. Daarom: een eigen container tussen de twee banden in —
+      // de maanden zijn al eigen containers (elke groep is een eigen `tbody`), dus dit is dezelfde vorm
+      // en geen nieuwe.
+      const eigenSleutel = groepVan(vandaagDatum).sleutel;
+      const laatsteGroep = groepen[groepen.length - 1];
+      if (trScheiding === "geen" || laatsteGroep.sleutel === eigenSleutel) {
+        laatsteGroep.rijen.push(rij);
+      } else {
+        // Vóór de groep van deze regel, niet erna: de regel zelf hoort bij december en moet onder zijn
+        // eigen band blijven staan.
+        groepen.splice(groepen.length - 1, 0,
+                       { sleutel: eigenSleutel, naam: "", rijen: [rij], los: true });
+      }
     }
     groepen[groepen.length - 1].rijen.push(
       "<tr" + ((zebra++ % 2) ? " class='rij-b'" : "") + "><td title='" + m.datum + "'>" +
-      trKorteDatum(m.datum) + "</td><td>" + m.tijd + "</td><td>" +
+      trKorteDatum(m.datum) + "</td><td>" + m.tijd +
+      // De zone-afkorting hoort bij de tijd en staat er dus achter (T68): één lijst kan over de
+      // zomertijdgrens lopen en dan wisselt hij vanzelf. Klein en gedempt, zodat de tijd de kolom leidt.
+      (e.offset_label ? "<span class='tz'>" + esc(e.offset_label) + "</span>" : "") +
+      "</td><td>" +
       transit + "</td><td class='aspvak'>" + asp + "</td><td>" + radix +
       "</td><td class='leeg'></td></tr>");
   });
@@ -599,17 +806,19 @@ function trToon(uit) {
   // Het woord bij de telling volgt de inhoud. Standaard staan huis-ingressen en stations uit,
   // en dan bestaat de lijst volledig uit aspecten - dan heet het ook zo. Zet je die twee aan, dan
   // zijn het echt geen aspecten meer en blijft het "momenten": één scherm hoort niet te liegen
-  // over wat er in de lijst staat.
-  const eenheid = (zichtbaar.length && zichtbaar.every(e => e.soort === "aspect")) ? "aspecten" : "momenten";
-  let telling = trGetal(totaal) + " " + eenheid;
+  // over wat er in de lijst staat. En bij één is het enkelvoud: "1 aspect", niet "1 aspecten".
+  const soort = (zichtbaar.length && zichtbaar.every(e => e.soort === "aspect")) ? "aspect" : "moment";
+  const eenheid = (n) => (Number(n) === 1 ? soort : soort + "en");
+  let telling = trGetal(totaal) + " " + eenheid(totaal);
   let grensTekst = "";
   if (uit.afgekapt && zichtbaar.length) {
     const laatste = trMoment(zichtbaar[zichtbaar.length - 1].ut, zichtbaar[zichtbaar.length - 1].offset_sec);
-    telling = trGetal(zichtbaar.length) + " van " + trGetal(totaal) + " " + eenheid +
+    telling = trGetal(zichtbaar.length) + " van " + trGetal(totaal) + " " + eenheid(totaal) +
       " · de lijst stopt bij " + laatste.datum;
     // De grens staat **boven** de lijst en zegt het in gewone taal: het aantal
     // kantjes is het argument, niet het jargon van doelen en aspecten.
-    grensTekst = "De lijst stopt bij " + trGetal(grens) + " van de " + trGetal(totaal) + " " + eenheid +
+    grensTekst = "De lijst stopt bij " + trGetal(grens) + " van de " + trGetal(totaal) + " " +
+      eenheid(totaal) +
       " — dat zijn er al ±" + Math.round(grens / TR_REGELS_VEL) + " kantjes. Neem een korter " +
       "tijdvak, of kies minder transitplaneten.";
   }
@@ -720,7 +929,8 @@ async function trNu() {
   try {
     const r = await fetch("/api/transits/nu", { method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kaart: laatste.kaart }) });
+      // De momentopname staat in dezelfde tab als de lijst en volgt dus dezelfde zone (T68).
+      body: JSON.stringify({ kaart: laatste.kaart, tijdzone: trZone || trZoneVanKaart() }) });
     if (!r.ok) { return; }
     trNuTeken(await r.json());
   } catch (e) {
@@ -741,9 +951,13 @@ function trNuTeken(uit) {
   const sn = uit["standen"] || [];
   const volgend = uit["volgend"] || {};
   const jaren = uit["volgend_horizon_jaren"] || 5;
+  const zone = uit["tijdzone"] || trZone || trZoneVanKaart();
   const glyfAspect = {};
   if (trVorm) { (trVorm.aspecten || []).forEach(a => { glyfAspect[String(a.hoek)] = a.glyf; }); }
-  let nu = "<h2 class='met-sorteer'>Standen van nu <span class='tr-bij'>" + esc((uit.nu || {}).tijd || "") +
+  // De tijd van "nu" in de zone van het tijdvak: de schil levert het moment in UT (één waarheid voor
+  // "nu"), en hier wordt het de klok van de lijst. Zonder zone blijft wat de schil zelf zei.
+  const nuTekst = trMomentInZone((uit.nu || {}).utc, zone) || (uit.nu || {}).tijd || "";
+  let nu = "<h2 class='met-sorteer'>Standen van nu <span class='tr-bij'>" + esc(nuTekst) +
     "</span>" + trSorteerKeuze() + "</h2>" +
     // De **vulkolom** tussen "Huis" en het blok met het eerstvolgende aspect.
     // Het is de enige kolom zonder vaste breedte: hij krijgt wat er overblijft tot de tabel zijn
@@ -776,8 +990,9 @@ function trNuTeken(uit) {
             "<span class='naam'>" + esc(v.aspect || "") + "</span></td>";
       punt = "<td class='puntvak'>" + glyfNaam(v.doel, v.doel) + "</td>";
       // Altijd met het jaar. De lijst laat het jaar weg omdat de scheidingsband het noemt;
-      // hier is er geen band.
-      wanneer = "<td class='r'>" + m.datum + " " + m.tijd + "</td>";
+      // hier is er geen band. De zone-afkorting staat er achter, net als in de lijst (T68).
+      wanneer = "<td class='r'>" + m.datum + " " + m.tijd +
+        (v.offset_label ? "<span class='tz'>" + esc(v.offset_label) + "</span>" : "") + "</td>";
     } else if (x.naam !== "Noordknoop") {
       asp = "<td class='leegvak' title='geen exact aspect binnen " + jaren + " jaar'>—</td>";
       wanneer = "<td class='leegvak'>—</td>";
@@ -804,7 +1019,9 @@ function trSorteerKeuze() {
 // De lijst hoort bij een radix (besluit T49): hij blijft staan als je van stand wisselt
 // en is leeg zodra de getoonde horoscoop een andere is. De sleutel gaat over de **gegevens** en niet
 // over het kaart-id, want de klok van "Nu" maakt bij elke tik een nieuwe kaart met een nieuw id.
-function trKaartSleutel() {
+// De sleutel waaronder een horoscoop zijn zone onthoudt: precies de invoer. Twee keer dezelfde invoer
+// is dezelfde horoscoop, dus dezelfde zone - en dat is de bedoeling.
+function kaartSleutel() {
   const m = (laatste && laatste.kaart && laatste.kaart.meta) || null;
   return m ? [m.naam, m.datum, m.tijd, m.lat, m.lon].join("|") : "";
 }
@@ -812,12 +1029,18 @@ function trKaartSleutel() {
 function trActualiseer() {
   zetTransitsKnop();
   zetProgressiesKnop();     // dezelfde grendel, dezelfde gebeurtenis (6 nov 2026)
-  const sleutel = trKaartSleutel();
+  const sleutel = kaartSleutel();
   if (sleutel !== trLijstSleutel) {
     trLijstSleutel = sleutel;
     trLijstKop();          // de lijst hoort bij de vorige radix en gaat weg
     trVouwUit(false);      // en het formulier komt terug: de invoer is weer aan de orde
+    // Een andere horoscoop hoort bij zijn eigen zone (T68): de onthouden keuze van deze horoscoop, of
+    // anders de zone waarin hij geboren is.
+    trZoneBijwerken();
   }
+  // De progressies hangen aan dezelfde gebeurtenis: een andere horoscoop hoort bij een eigen lijst en
+  // een eigen zone (T68).
+  if (typeof prActualiseer === "function") { prActualiseer(); }
   if (trStandNu) { trNu(); }
   trKlok();
 }
@@ -827,12 +1050,14 @@ function trActualiseer() {
 // noemt.
 // De invoer in één regel, zoals de gebruiker hem in het formulier ziet. Twee plekken gebruiken hem - 
 // de ingeklapte strook op het scherm en de kop van het afgedrukte vel - en ze mogen nooit uit elkaar lopen.
-// Het tijdvak zoals de gebruiker het invulde, of in lange vorm voor papier: "van 3 november 2026 
-// tot 3 november 2027". Op een vel dat later uit een map komt, is "03-11-2026" te makkelijk te lezen 
-// als 11 maart.
+// Het tijdvak zoals de gebruiker het invulde, of in lange vorm voor papier: "van 3 november 2026
+// tot en met 3 november 2027". Op een vel dat later uit een map komt, is "03-11-2026" te makkelijk te
+// lezen als 11 maart.
+//
+// De waarden komen uit het tijdvak **waarmee de lijst gemaakt is** (T68); zonder lijst uit de velden.
 function trPeriodeTekst(lang) {
-  const van = document.getElementById("tr-van").value;
-  const tot = document.getElementById("tr-tot").value;
+  const van = trVast ? trVast.van : document.getElementById("tr-van").value;
+  const tot = trVast ? trVast.tot : document.getElementById("tr-tot").value;
   if (!lang) { return van + " t/m " + tot; }
   const mooi = (s) => {
     const m = /^(\d{1,2})-(\d{1,2})-(\d{4})$/.exec(String(s).trim());
@@ -840,7 +1065,15 @@ function trPeriodeTekst(lang) {
     return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]))
       .toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric" });
   };
-  return "van " + mooi(van) + " tot " + mooi(tot);
+  return "van " + mooi(van) + " tot en met " + mooi(tot);
+}
+
+// Waar de tijden in staan (T68): de zone, met de afkortingen die in deze lijst voorkomen. Eén keer
+// boven de lijst en in de kop van het vel — in de regel zelf staat de afkorting achter elke tijd.
+function trZoneTekst() {
+  if (!trVast || !trVast.zone) { return ""; }
+  const labels = (trVast.labels || []).filter(l => l);
+  return "tijden in " + trVast.zone + (labels.length ? " (" + labels.join("/") + ")" : "");
 }
 
 function trInvoerTekst(lang) {
@@ -857,7 +1090,16 @@ function trInvoerTekst(lang) {
   return trPeriodeTekst(lang) +
     " · " + aantal("lichaam", "transitplaneet", "transitplaneten") + " · " +
     aantal("hoek", "aspect", "aspecten") + " · " +
-    aantal("doel", "radixpunt", "radixpunten") + (extra.length ? " · " + extra.join(" · ") : "");
+    aantal("doel", "radixpunt", "radixpunten") + (extra.length ? " · " + extra.join(" · ") : "") +
+    // Waar de tijden in staan, één keer: in de regel zelf staat de afkorting achter elke tijd.
+    (trZoneTekst() ? " · " + trZoneTekst() : "");
+}
+
+// Het tijdvak van de lijst die er staat, als bestandsnaam (jjjj-mm-dd, sorteert in Verkenner). Zonder
+// lijst valt de afdruk terug op de velden: dan is er niets anders om bij te horen.
+function trPeriodeVastIso() {
+  if (!trVast || !trVast.van || !trVast.tot) { return ""; }
+  return drukDatumIso(trVast.van) + " tot " + drukDatumIso(trVast.tot);
 }
 
 function trVouwIn() {

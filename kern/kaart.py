@@ -122,6 +122,11 @@ def maak_kaart(naam, jaar, maand, dag, uur, minuut, seconde,
         # Welke punten geen aspectlijnen krijgen - de regel staat in `kern/aspecten.py` en de
         # weergave en de tekenaar lezen hem hier, zodat er één lijst is (T42).
         "weg_punt": list(_aspecten.WEG_PUNT),
+        # De orbs van de acht aspecten, om dezelfde reden in de kaart en niet in de weergave: de noot
+        # onder de lijst toont ze en mag geen tweede lijst met getallen hebben (zelfde regel als
+        # `weg_punt`, T42). Zo ziet de cursist waar de grens ligt zonder dat het elders kan afwijken.
+        "orb_tabel": [{"hoek": a["hoek"], "naam": a["naam"], "orb": a["orb"]}
+                      for a in _aspecten.ASPECTEN],
         "matrix": matrix,
         "waarschuwingen": list(_MELDING_BENADERING) if benadering else [],
     }

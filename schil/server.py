@@ -30,6 +30,7 @@ import traceback
 import urllib.parse
 import urllib.request
 import webbrowser
+import zoneinfo
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # Waarmee de schil zich op zijn eigen poort bekendmaakt (`/api/leeft`). Zo weet een tweede start
@@ -313,6 +314,50 @@ def _nu_moment():
     nu = datetime.datetime.now()
     return {"datum": nu.strftime("%Y-%m-%d"), "tijd": nu.strftime("%H:%M:%S"),
             "utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")}
+
+
+def _tijdzone_tijdvak(kaart, gevraagd):
+    """De zone van het tijdvak: uit het verzoek, anders die van de horoscoop (T68).
+
+    Een lege waarde valt terug op de zone van de horoscoop — dat is de standaard die Jan koos: bij een
+    horoscoop van New York hoort New Yorkse tijd, en wie zijn eigen klok wil, kiest hem zelf. Een
+    onbekende zone is een fout met een leesbare regel, geen stille terugval op Amsterdam.
+    """
+    zone = str(gevraagd or "").strip()
+    if not zone:
+        zone = str((kaart.get("meta") or {}).get("tijdzone_id") or "").strip()
+    if not zone:
+        raise kern_invoer.InvoerFout(["Kies een tijdzone, bijvoorbeeld Europe/Amsterdam."])
+    if zone not in zoneinfo.available_timezones():
+        raise kern_invoer.InvoerFout(
+            ["De tijdzone '%s' ken ik niet. Gebruik een naam uit de keuzelijst, bijvoorbeeld "
+             "Europe/Amsterdam." % zone])
+    return zone
+
+
+def _jd_van_datum(tekst, welk, zone, lengtegraad, plus_dagen=0):
+    """Middernacht van een datum **in die zone**, als Juliaanse dag (T68).
+
+    `plus_dagen=1` geeft het begin van de volgende dag: daarmee telt de laatste dag van het tijdvak mee
+    in plaats van er net buiten te vallen. Vóór de invoering van de zone deed dit middernacht UT, en dan
+    begon een tijdvak bij een New Yorkse horoscoop op de avond van de dag ervoor.
+    """
+    try:
+        standaard = kern_invoer.keur_datum(tekst)
+    except kern_invoer.InvoerFout:
+        raise kern_invoer.InvoerFout(["De datum bij %s is niet te lezen (DD-MM-JJJJ)." % welk])
+    dag, maand, jaar = (int(d) for d in standaard.split("-"))
+    if plus_dagen:
+        later = datetime.date(jaar, maand, dag) + datetime.timedelta(days=plus_dagen)
+        jaar, maand, dag = later.year, later.month, later.day
+    # De grens rekent met `zoneinfo` zelf en niet met `local_to_utc`: die laatste zoekt de offset op met
+    # de kloktijd als UT en scheelt op overgangsdagen een uur - precies op de dag dat de grens hem nodig
+    # heeft (zie `kern.tijd.dag_begin_utc`).
+    try:
+        ts = kern_tijd.dag_begin_utc(jaar, maand, dag, zone)
+    except (KeyError, ValueError, zoneinfo.ZoneInfoNotFoundError):
+        ts, _off = kern_tijd.local_to_utc(jaar, maand, dag, 0, 0, 0, zone, lengtegraad)
+    return kern_efemeride.julian_day_van_timestamp(ts)
 
 
 def _datum_van_leeftijd(kaart, leeftijd):
@@ -774,11 +819,20 @@ class Handler(BaseHTTPRequestHandler):
         # Het eerstvolgende aspect per lichaam. Zeven hoeken, dezelfde als de lijst, en vijf
         # jaar vooruit - gemeten 0,16 s voor alle tien, dus geen voortgangsbalk. Een lichaam zonder
         # exact aspect binnen die horizon houdt `null` en dat is op het scherm een streepje.
+        #
+        # De zone komt uit het verzoek (T68) en niet uit de horoscoop: de momentopname staat in dezelfde
+        # tab als de lijst en hoort dus dezelfde klok te tonen. Zonder keuze is het de zone van de
+        # horoscoop, precies als in de lijst.
         try:
-            volgend = kern_transits.volgende(kaart, jd_nu)
+            zone = _tijdzone_tijdvak(kaart, vraag.get("tijdzone"))
+        except kern_invoer.InvoerFout:
+            zone = (kaart.get("meta") or {}).get("tijdzone_id") or "Europe/Amsterdam"
+        try:
+            volgend = kern_transits.volgende(kaart, jd_nu, tijdzone=zone)
         except (ValueError, KeyError):
             volgend = {}
         return self._stuur(200, {"nu": _nu_moment(), "standen": standen, "svg": svg,
+                                 "tijdzone": zone,
                                  "volgend": volgend,
                                  "volgend_horizon_jaren": round(kern_transits.VOLGEND_HORIZON / 365.25)})
 
@@ -794,18 +848,18 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(kaart, dict) or not kaart.get("punten") or not kaart.get("huizen"):
             return self._stuur(400, {"fout": "Bereken eerst een horoscoop."})
 
-        def _jd(tekst, welk):
-            try:
-                standaard = kern_invoer.keur_datum(tekst)
-            except kern_invoer.InvoerFout:
-                raise kern_invoer.InvoerFout(["De datum bij %s is niet te lezen (DD-MM-JJJJ)." % welk])
-            dag, maand, jaar = (int(d) for d in standaard.split("-"))
-            return kern_efemeride.julian_day_ut(jaar, maand, dag, 0.0)
-
-        van = _jd(vraag.get("van"), "Van")
-        tot = _jd(vraag.get("tot"), "Tot")
+        # De zone van het tijdvak (T68): de gekozen zone, anders die van de horoscoop. De twee datums
+        # zijn **plaatselijke** middernacht in die zone, en de laatste dag telt mee — daarom `plus_dagen`
+        # bij *Tot*. Zonder dat begon een tijdvak bij een New Yorkse horoscoop op de avond van de dag
+        # ervoor (gemeten: 29-11-2026 19:00 EST bij een begin van 30 november).
+        zone = _tijdzone_tijdvak(kaart, vraag.get("tijdzone"))
+        lengtegraad = (kaart.get("meta") or {}).get("lon", 0.0)
+        van = _jd_van_datum(vraag.get("van"), "Van", zone, lengtegraad)
+        tot = _jd_van_datum(vraag.get("tot"), "Tot", zone, lengtegraad, plus_dagen=1)
         if tot <= van:
             raise kern_invoer.InvoerFout(["Het einde van de periode moet na het begin liggen."])
+        van_datum = kern_invoer.keur_datum(vraag.get("van"))
+        tot_datum = kern_invoer.keur_datum(vraag.get("tot"))
 
         lichamen = vraag.get("lichamen") or list(kern_transits.TRAGE)
         if not isinstance(lichamen, list):
@@ -835,7 +889,7 @@ class Handler(BaseHTTPRequestHandler):
             uit = kern_transits.doorgangen(
                 kaart, van, tot, lichamen=tuple(lichamen), aspecten=aspecten, doelnamen=doelen,
                 huis_ingress=bool(vraag.get("huis_ingress")), stations=bool(vraag.get("stations")),
-                voortgang=voortgang)
+                voortgang=voortgang, tijdzone=zone)
         except ValueError as e:
             self._stroom_regel({"fout": str(e)})
             return
@@ -859,10 +913,16 @@ class Handler(BaseHTTPRequestHandler):
         # momentopname: dezelfde tabel staat in deze stand ook. Zonder dit vel zou
         # de kolom na een berekening weer leeg zijn.
         try:
-            volgend = kern_transits.volgende(kaart, jd_nu)
+            volgend = kern_transits.volgende(kaart, jd_nu, tijdzone=zone)
         except (ValueError, KeyError):
             volgend = {}
+        # Het label van de zone op het begin van het tijdvak: de pagina gebruikt het als er geen enkele
+        # regel in de lijst staat (dan valt er niets uit de regels af te leiden).
+        van_label = kern_tijd.get_offset(zone, lengtegraad,
+                                         (van - 2440587.5) * 86400.0).get("label", "")
         self._stroom_regel({"klaar": True, "van_jd": van, "tot_jd": tot,
+                            "van_datum": van_datum, "tot_datum": tot_datum,
+                            "tijdzone": zone, "tijdzone_label": van_label,
                             "nu": nu, "standen": standen, "doorgangen": zicht,
                             "volgend": volgend,
                             "volgend_horizon_jaren": round(kern_transits.VOLGEND_HORIZON / 365.25),
@@ -952,16 +1012,26 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(kaart, dict) or not kaart.get("punten") or not kaart.get("huizen"):
             return self._stuur(400, {"fout": "Bereken eerst een horoscoop."})
 
-        def _jd(tekst, welk):
+        def _jd(tekst, welk, plus_dagen=0):
             try:
                 standaard = kern_invoer.keur_datum(tekst)
             except kern_invoer.InvoerFout:
                 raise kern_invoer.InvoerFout(["De datum bij %s is niet te lezen (DD-MM-JJJJ)." % welk])
             dag, maand, jaar = (int(d) for d in standaard.split("-"))
-            return kern_efemeride.julian_day_ut(jaar, maand, dag, 0.0)
+            if plus_dagen:
+                later = datetime.date(jaar, maand, dag) + datetime.timedelta(days=plus_dagen)
+                jaar, maand, dag = later.year, later.month, later.day
+            # Plaatselijke middernacht in de zone van het tijdvak, en met `zoneinfo` zelf — dezelfde
+            # regel als bij de transits (T68). Vóór 29 november 2026 was dit middernacht UT en viel de
+            # laatste dag van het tijdvak buiten de lijst.
+            return kern_efemeride.julian_day_van_timestamp(
+                kern_tijd.dag_begin_utc(jaar, maand, dag, zone))
 
+        # De zone van het tijdvak (T68), dezelfde route als bij de transits: de gekozen zone, anders die
+        # van de horoscoop, en een onbekende naam is een fout met een leesbare regel.
+        zone = _tijdzone_tijdvak(kaart, vraag.get("tijdzone"))
         van = kern_progressies.leeftijd_op(kaart, _jd(vraag.get("van"), "Van"))
-        tot = kern_progressies.leeftijd_op(kaart, _jd(vraag.get("tot"), "Tot"))
+        tot = kern_progressies.leeftijd_op(kaart, _jd(vraag.get("tot"), "Tot", plus_dagen=1))
         if tot <= van:
             raise kern_invoer.InvoerFout(["Het einde van de periode moet na het begin liggen."])
 
@@ -989,7 +1059,7 @@ class Handler(BaseHTTPRequestHandler):
                 kaart, van, tot, lichamen=tuple(lichamen), aspecten=aspecten, doelnamen=doelen,
                 huis_ingress=bool(vraag.get("huis_ingress")),
                 teken_ingress=bool(vraag.get("teken_ingress")),
-                stations=bool(vraag.get("stations")), voortgang=voortgang)
+                stations=bool(vraag.get("stations")), voortgang=voortgang, tijdzone=zone)
         except ValueError as e:
             self._stroom_regel({"fout": str(e)})
             return
@@ -1012,8 +1082,15 @@ class Handler(BaseHTTPRequestHandler):
         leeftijd_nu = kern_progressies.leeftijd_op(kaart)
         self._stroom_regel({"klaar": True, "van_leeftijd": van, "tot_leeftijd": tot,
                             "leeftijd_nu": leeftijd_nu,
-                            "van_datum": _datum_van_leeftijd(kaart, van),
-                            "tot_datum": _datum_van_leeftijd(kaart, tot),
+                            # De **getypte** datums, net als bij de transits: die horen bij de vraag en
+                            # niet bij de afgeleide grens (die ligt na `t/m` een dag later).
+                            "van_datum": kern_invoer.keur_datum(vraag.get("van")),
+                            "tot_datum": kern_invoer.keur_datum(vraag.get("tot")),
+                            "tijdzone": zone,
+                            "tijdzone_label": kern_tijd.get_offset(
+                                zone, (kaart.get("meta") or {}).get("lon", 0.0),
+                                int((kern_progressies._kalender_jd(kaart, van) - 2440587.5) * 86400.0)
+                            ).get("label", ""),
                             "doorgangen": zicht, "totaal": len(alle), "grens": GRENS_LIJST,
                             "afgekapt": len(alle) > len(zicht),
                             "per_lichaam": per_lichaam, "let_op": let_op})

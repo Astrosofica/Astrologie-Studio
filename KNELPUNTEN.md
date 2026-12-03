@@ -4,7 +4,104 @@ Hier staan fouten die zijn nagemeten maar nog niet verholpen. Eén kop per knelp
 erbij: een vermoeden hoort er niet in, een getal wel. Is iets opgelost, dan gaat de kop eruit, komt er
 een regel onder *Opgelost* met de datum, en staat het verslag in `STATUS.md`.
 
-**Open op dit moment: niets.**
+**Open op dit moment: niets in het tijdvak.** De transits én de progressies hebben sinds 29 november 2026
+dezelfde behandeling: een zoneveld met IANA-controle, een grens op plaatselijke middernacht, `t/m`
+inclusief, en de datum of tijd van elke regel in die zone. Het verslag met de cijfers staat in
+`STATUS.md`.
+
+Twee dingen staan er los van en zijn een eigen ronde: de **geboortetijd als getal** door de keten (het
+solaarvenster rondt op hele seconden af; één seconde is in de progressieve kaart 3,39° in de Ascendant),
+en `get_offset`, dat de offset opzoekt met de kloktijd als UT — 68 zone-dagen per jaar scheelt dat een
+uur in het **label**, niet in het moment, en het raakt ook de horoscoop. Allebei eerst meten, dan pas
+aanraken.
+
+De punten hieronder zijn het **verslag van de meting**: ze zijn op **29 november 2026 verholpen**. De
+koppen zeggen dus wat er misging, niet wat er nu staat.
+
+### De twee datumvelden van het tijdvak doen niet wat het datumveld van de horoscoop doet
+
+**Meting** (schil op poort 8090, proefhoroscoop 14-03-1985): `14031985` in het geboortedatumveld wordt
+na het verlaten van het veld **`14-03-1985`**; `30.11.2026` in *Van* blijft na het verlaten van het veld
+**`30.11.2026`**. Er komt geen standaardvorm, geen markering en geen melding; een onleesbare datum wordt
+pas bij *Berekenen* gemeld (de schil antwoordt dan "De datum bij Van is niet te lezen (DD-MM-JJJJ).").
+
+**Oorzaak:** het formulier keurt alleen de velden in `KEURVELDEN` (`datum`, `tijd`) via `/api/invoer`.
+De velden `tr-van`/`tr-tot` hebben geen luisteraar, en `pr-van`/`pr-tot` in de progressies evenmin.
+De lezer in de kern aanvaardt die schrijfwijzen wél, dus de lijst klopt — alleen zie je het pas achteraf.
+
+**Besloten (T68):** dezelfde keuring als het geboortedatumveld — de standaardvorm komt erin zodra je het
+veld verlaat, en zolang de datum te lezen is gebeurt dat zonder melding.
+
+### De periodevelden worden stil overschreven door andere bediening
+
+**Meting** (zelfde schil): met `30-11-2026` en `31-12-2026` in de velden en één transitplaneet
+aangevinkt, worden de velden bij de eerstvolgende selectiewijziging die op één lichaam uitkomt
+**`01-01-2026` / `31-12-2045`** (de standaardperiode van Saturnus, 20 jaar). De lengteknop *1 jaar*
+zet ze op **`01-01-2026` / `31-12-2026`**, en met *begin bij: vandaag* op **vandaag / vandaag + 1 jaar**.
+Beide zonder melding; de ingetypte datum is weg.
+
+**Dit is de waarschijnlijke verklaring voor "startdatum wordt genegeerd", maar de berekening is het
+niet.** Een rechtstreekse berekening met `van=30-11-2026` respecteert de startdatum exact: eerste regel
+22-12-2026, eerste groep "december 2026", en de schil meldt `van_jd 2461374.5` = 30-11-2026 00:00 UT.
+Een storing in de rekenkern of in de route `/api/transits` is dus niet gevonden.
+
+**Besloten (T68):** wat de gebruiker zelf typt wordt nooit stil overschreven. De lengte- en
+begin-knoppen mogen de velden vullen — dat is hun belofte, en ze vullen niet meer dan een invoerveld —
+maar het tijdvak dat zich automatisch zet zodra er precies één lichaam aanstaat, schrijft alleen zolang
+de velden nog de vorige standaard bevatten.
+
+### De daggrenzen van het tijdvak zijn UT, niet de zone van de horoscoop — en dit was de 29e
+
+**Meting:** `Van 30-11-2026` wordt **30-11-2026 01:00** bij een Utrechtse horoscoop (hetzelfde bij
+*Tot*: 31-12-2026 01:00), en **29-11-2026 19:00 EST** bij een horoscoop van New York. Dat laatste zijn
+letterlijk de regels van de 29e die Jan op zijn laptop zag. Het eerste uur van de begindag valt weg, en
+de laatste dag vrijwel helemaal: over 31-12-2026 vallen in dit voorbeeld twee doorgangen **buiten** het
+venster die er met de kloktijd van de horoscoop in horen — Maan halfvierkant Saturnus 03:22 en Maan
+oppositie Venus 20:35.
+
+**Oorzaak:** de schil leest de datum als `julian_day_ut(jaar, maand, dag, 0.0)`, dus middernacht UT.
+De lijst toont wél de kloktijd van de horoscoop (UT + `offset_sec`), dus veld en lijst gebruiken niet
+dezelfde dagrens.
+
+**Besloten (T68):** de daggrens volgt de zone van het tijdvak, en *t/m* neemt de laatste dag mee.
+
+### De zone van de tijd staat nergens bij de lijst, en het tijdvak heeft geen eigen zoneveld
+
+**Meting:** de kolomkop zegt alleen **Tijd**, en op het scherm en op het afgedrukte vel staat nergens
+bij welke zone die tijd hoort. De schil rekent per regel wél de offset en het label uit en stuurt ze
+mee (Utrecht 01-11-2026: UT 03:17 → 3600 s → **MET**; Utrecht 01-07-2026: UT 04:08 → 7200 s →
+**MEZT**; New York: **EDT**). De afkorting per regel kost bij 13 px **+24 tot +36 px** in de
+tijdkolom; dezelfde afkorting met offset erbij **+51 px**. Boven de lijst kost de hele regel
+"tijden in de zone van New York (EST/EDT)" **238 px**.
+
+**Besloten (T68):** een tijdzoneveld in het formulier (keuzelijst bestaat al), standaard de zone van de
+horoscoop en per horoscoop onthouden; de afkorting per regel zonder offset; de zone met IANA-naam en
+offset boven de lijst.
+
+### Het rechtermuismenu van de browser zit in het venster (in beraad 2 dec 2026)
+
+**Symptoom (melding van een gebruiker):** rechtsklikken op het wiel en "opslaan als" kiezen levert een
+lokale webpagina op in plaats van een tekening. Het wiel is inline SVG (`zetWielBeeld()` zet
+`laatste.svg` in `#wielvak`), dus de browser bewaart de pagina - dat is geen fout in de tekening.
+
+**Vastgesteld:** het venster is `msedge.exe --app=<adres>` (`schil/server.py:1970`), dus Chromium zonder
+balken **met** het volledige browserrechtermuismenu. Er is in dat venster geen schakelaar voor het menu
+of voor de devtools; de enige knop in de pagina is `contextmenu` tegenhouden.
+
+**De prijs van blokkeren:** knippen en kopiëren kan in JavaScript (`execCommand`), plakken niet -
+`execCommand("paste")` is geblokkeerd. De enige weg is `navigator.clipboard.readText()`, en die vraagt
+één keer toestemming per herkomst (`127.0.0.1:8086`). Ctrl+V blijft altijd werken.
+
+**Twee lagen:** (1) eigen menu in de pagina, met de acties die het programma al heeft, en de browserregels
+weg; (2) het venster vervangen door WebView2 (bijvoorbeeld pywebview), waar
+`AreDefaultContextMenusEnabled` en `AreDevToolsEnabled` op engine-niveau uit kunnen - dat is een
+verbouwing aan de schil, en raakt ook de download van het wiel en de venstertruc in `venster.py`.
+
+**Wat laag 1 niet oplost:** F12 en Ctrl+U blijven werken. Zonder laag 2 is dit dichten dus geen dichte
+deur.
+
+**Stand:** in beraad. Weegt een los eindje; eerst kijken of het echt hindert.
+
 
 ---
 

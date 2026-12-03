@@ -943,7 +943,9 @@ async function trNu() {
 //
 // Zeven kolommen, elk met een eigen vaste breedte: aspect en radixpunt zijn **twee** kolommen en niet
 // één. De breedtes komen van de gemeten tekst op 13 px: "Noordknoop" 74, "anderhalfvierkant" 100,
-// "14-02-2030 06:53" 101 px, plus 16 px celrand. De lege sluitkolom vangt de rest van de breedte - dezelfde regel als in de lijst,
+// "14-02-2030 06:53" 101 px, plus 16 px celrand. **De datumkolom is niet klaar bij die 101 px:** sinds
+// T68 staat de zone-afkorting erachter (11,5 px), en met "MEZT" vraagt de cel 161 px, met "GMT+DST"
+// 176. Meet een kolom dus altijd met alles wat erin staat; de maten staan in 50-technieken.css. De lege sluitkolom vangt de rest van de breedte - dezelfde regel als in de lijst,
 // want zonder die kolom rekt de laatste kolom mee en dan danst hij op een breed scherm.
 function trNuTeken(uit) {
   const vak = document.getElementById("tr-nuvak");

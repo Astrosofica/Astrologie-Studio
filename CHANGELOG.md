@@ -3,6 +3,19 @@
 Deze lijst gaat mee in de bronzip en staat ook bij de uitgave op GitHub. Het bewijs achter elke regel
 staat in `KNELPUNTEN.md`; de verslagen van de rondes staan in `STATUS.md`.
 
+## 0.6.3 - 3 december 2026
+
+### De kolom Wanneer van de momentopname liep de tabel uit
+
+Sinds 0.6.2 staat de zone-afkorting achter elk tijdstip in de lijst met de standen van nu. De kolom was
+nog even breed als de datum van 13 px ("14-02-2030 06:53" = 101 px plus 16 px celrand), maar met "MET"
+erachter vraagt de cel 153 px en met "MEZT" 161; de tabel is gecapt op 740 px, dus de afkorting stak
+41 px buiten de rechterrand en de rest van de tabel hield zijn lucht. De kolom staat nu op 180 px (de
+langste afkorting die het programma kan maken is "GMT+DST", 176 px) en de vulkolom levert de ruimte: van
+740 px is nu 692 px inhoud en 48 px lucht. Nagemeten in de browser met de echte stijlen: de tabel is
+740 px en zijn eigen breedte, en geen enkele cel vraagt meer dan zijn kolom — ook niet met "GMT+DST".
+De gewone transitlijst heeft hetzelfde verschijnsel niet: die kolommen schalen mee met het venster.
+
 ## 0.6.2 - 3 december 2026
 
 Het tijdvak van de transits en de progressies rekent nu met de kloktijd van de horoscoop in plaats van

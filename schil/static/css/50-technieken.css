@@ -263,8 +263,14 @@ table.tr-tabel tr + tr th, table.tr-tabel tr + tr td { border-top: 1px solid #e6
 .tr-nu { overflow: auto; min-height: 0; }
 /* De kolommen van de **momentopname**. Zeven kolommen met elk een eigen vaste breedte,
    want de inhoud varieert en zonder vaste maten danst het beeld. De maten komen van de gemeten tekst bij
-   13 px plus 16 px celrand. De lege sluitkolom erachter vangt de restbreedte op. */
-/* Geen `min-width`: bij `table-layout: fixed` is de som van de kolombreedtes (632 px) zelf de
+   13 px plus 16 px celrand. De lege sluitkolom erachter vangt de restbreedte op.
+   **De laatste kolom is breder dan zijn datum.** Er staat ook de zone-afkorting achter (T68), en die
+   is bij 11,5 px niet in de 101 px van "14-02-2030 06:53" meegerekend: met "MEZT" erachter is de cel
+   161 px nodig, met de langste die het programma kan maken ("GMT+DST", de handmatige Belgische zone)
+   176 px; de kolom staat op 180 px, want een cel die precies op zijn breedte past is één afrondingsfout
+   van afkappen. Een kolombreedte die van de datum alleen uitgaat, loopt dus de tabel uit - meet bij een
+   kolom altijd de **hele** cel, niet het grootste stuk dat je zelf bedacht had. */
+/* Geen `min-width`: bij `table-layout: fixed` is de som van de kolombreedtes (692 px) zelf de
    ondergrens - de tabel wordt nooit smaller dan de inhoud vraagt. */
 .tr-nu table.lijst { table-layout: fixed; width: 100%; max-width: 740px; }
 /* De kop houdt dezelfde breedte als de tabel: de sorteerschakelaar staat dan op één lijn met de
@@ -275,11 +281,11 @@ table.tr-tabel tr + tr th, table.tr-tabel tr + tr td { border-top: 1px solid #e6
 .tr-nu table.lijst th:nth-child(3) { width: 34px; }
 .tr-nu table.lijst th:nth-child(4) { width: 48px; }
 /* Kolom 5 is de vulkolom: **geen** breedte, dus hij krijgt wat er overblijft en krimpt het eerst.
-   De tabel is gecapt op 740 px (632 px inhoud + 108 px lucht), zodat het gat in het midden nooit
+   De tabel is gecapt op 740 px (692 px inhoud + 48 px lucht), zodat het gat in het midden nooit
    groter wordt dan dat. */
 .tr-nu table.lijst th:nth-child(6) { width: 132px; }
 .tr-nu table.lijst th:nth-child(7) { width: 104px; }
-.tr-nu table.lijst th:nth-child(8) { width: 120px; }
+.tr-nu table.lijst th:nth-child(8) { width: 180px; }
 /* De glyphs op 14 px met hun eigen lucht: dezelfde maat als in de transitlijst, want het is dezelfde
    soort regel. De datumkolom staat rechts en op vaste cijfers, zodat de dagen onder elkaar vallen. */
 .tr-nu table.lijst .aspvak .glyf { font-size: 14px; margin-right: 5px; }
